@@ -67,12 +67,15 @@ def web_tools(cfg):
     urls = {}
     key = os.getenv(cfg.get('api_key_env','BRAVE_SEARCH_API_KEY'))
     fixture = callable(cfg.get('_search')) and callable(cfg.get('_fetch'))
-    mode = 'fixture' if fixture else 'live'
+    codex = cfg.get('_codex')
+    mode = codex.search if codex else ('fixture' if fixture else 'live')
 
     async def search(query, limit):
         if not query.strip() or not 1<=limit<=5 or len(query)>512:
             raise ToolError('invalid_args','Provide a query and limit 1 to 5')
-        if fixture:
+        if codex:
+            rows = await codex.lookup(query,limit)
+        elif fixture:
             rows = await cfg['_search'](query,limit)
         else:
             if not key:
@@ -97,12 +100,16 @@ def web_tools(cfg):
 
     async def fetch(result_id):
         url = target(result_id)
+        if codex:
+            return dict(url=url,text=await codex.extract(url),mode=mode,id=result_id,
+                        kind='model_summary', retrieved_at=datetime.now(timezone.utc).isoformat())
         raw = await cfg['_fetch'](url) if fixture else await asyncio.to_thread(request,url)
         parser = Text()
         parser.feed(raw)
         return dict(url=url, text=''.join(parser.parts).strip(), mode=mode,
                     retrieved_at=datetime.now(timezone.utc).isoformat(), id=result_id)
 
+    description = 'Codex page summary, not original HTML.' if codex else 'Read a web_search result by id.'
     return [Tool('web_search','Search web, limit 1-5.',schema(query=str, limit=int),'network',search),
-            Tool('web_fetch','Read a web_search result by id.',schema(result_id=str),'network',fetch,
+            Tool('web_fetch',description,schema(result_id=str),'network',fetch,
                  prepare=target)]

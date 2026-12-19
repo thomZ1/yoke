@@ -107,6 +107,25 @@ async def start(args):
     path = Path.home()/'.config/yoke/config.toml'
     cfg = tomllib.loads(path.read_text()) if path.exists() else {}
     machine = args.json
+    provider = args.provider or cfg.get('provider','responses')
+    if provider not in ('codex','responses'):
+        raise ValueError('Unknown provider')
+    codex = None
+    if provider == 'codex' or cfg.get('web',{}).get('provider')=='codex':
+        from .codex import Codex
+        codex = Codex()
+        if args.desktop and provider=='codex':
+            raise ValueError('Desktop images require the Responses provider')
+        if cfg.get('web',{}).get('provider')=='codex':
+            web = cfg['web']
+            if codex.search=='disabled':
+                raise ValueError('Codex web search is disabled')
+            codex.search = web.get('mode',codex.search)
+            if codex.search not in ('live','cached','indexed'):
+                raise ValueError('Unsupported Codex web mode')
+            web['_codex'] = codex
+            cfg.setdefault('tool_seconds',90)
+        cfg.setdefault('turn_seconds',420)
     model_name = os.getenv(cfg.get('model_env','YOKE_MODEL'))
     key = os.getenv('OPENAI_API_KEY')
     root = args.workspace.resolve(strict=True)
@@ -122,9 +141,9 @@ async def start(args):
     cfg.update(zone=ZoneInfo(zone), workspace=root, skill=args.skill, profile=args.desktop)
     skills = SkillStore([Path(p).expanduser() for p in cfg.get('skill_roots', ['~/.config/yoke/skills'])], warn)
     if args.command == 'doctor':
-        print(dump(dict(model=bool(model_name and key), timezone=zone,
+        print(dump(dict(provider=provider, model=codex.model if provider=="codex" else bool(model_name and key), timezone=zone,
                         skills=list(skills.index()), mcp=list(cfg.get('mcp',{})),
-                        search=bool(os.getenv(cfg.get('web',{}).get('api_key_env','BRAVE_SEARCH_API_KEY'))),
+                        search=codex.search if cfg.get('web',{}).get('_codex') else bool(os.getenv(cfg.get('web',{}).get('api_key_env','BRAVE_SEARCH_API_KEY'))),
                         docker=bool(shutil.which('docker')))))
         return 0
     if args.command == 'skills':
@@ -139,11 +158,14 @@ async def start(args):
                 print(t.name, t.source, t.effect)
             print('clock_now builtin read')
             return 0
-        if not key or not model_name:
-            raise ValueError('Set OPENAI_API_KEY and YOKE_MODEL')
-        from openai import AsyncOpenAI
-        client = await stack.enter_async_context(AsyncOpenAI(api_key=key, max_retries=0))
-        model = responses(client, model_name)
+        if provider=='codex':
+            model = codex
+        else:
+            if not key or not model_name:
+                raise ValueError('Set OPENAI_API_KEY and YOKE_MODEL')
+            from openai import AsyncOpenAI
+            client = await stack.enter_async_context(AsyncOpenAI(api_key=key, max_retries=0))
+            model = responses(client, model_name)
         async def approve(tool, params, resource):
             if machine or not sys.stdin.isatty():
                 return False
@@ -154,6 +176,8 @@ async def start(args):
         if args.skill == 'release-check':
             if not any(t.name=='mcp__inventory__get_version' for t in external):
                 raise ValueError('inventory.get_version is required')
+            if cfg.get('web',{}).get('_codex'):
+                raise ValueError('release-check requires original HTML, not Codex page summaries')
             if not cfg.get('web') or not os.getenv(cfg['web'].get('api_key_env','BRAVE_SEARCH_API_KEY')):
                 raise ValueError('Search credentials required')
             from .release import Release
@@ -179,6 +203,7 @@ def main():
         sub = commands.add_parser(name)
         sub.add_argument('--workspace', type=Path, default=Path.cwd())
         sub.add_argument('--timezone')
+        sub.add_argument('--provider', choices=['responses','codex'])
         sub.add_argument('--desktop')
         sub.add_argument('--skill')
         sub.add_argument('--json', action='store_true')

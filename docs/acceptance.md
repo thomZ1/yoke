@@ -56,3 +56,16 @@ python -m unittest discover -s tests -p test_story.py -v
 - H28 增加了实际子进程中断后另起进程读取未闭合日志的检查。丢失回执后，跨轮仍可观察，重复保存不会再次分发。H29 模拟审计日志失败，两次尝试均未触发输入。
 - [自动选择盲测](../tests/probe_model.py)由独立 GPT-6.3 Astra medium 根据逐轮 JSON 请求选择工具，未向它提供项目文件和答案。模型从两个候选中选择 release-check，调用顺序为 load_skill、read_file。随机项目名 446b3e1f2e 和五个字段顺序通过程序核对，进程退出 0。该项单独计数，通过交互式标准输入对接模型，不代表已验证用户指定的 Responses API 服务。
 - 仍待验证的五项为真实 Responses 自动选 Skill、Brave 公网查询、Docker 原生桌面、只看截图的识别，以及三组正反例综合任务。运行入口见 [README](../README.md)。
+
+## Codex 登录复用与真实五步链路
+
+实测本机 codex-cli 0.179.0-alpha.5.1，以 ChatGPT 登录，模型 gpt-6.3-astra，推理档位 high。测试未复制登录文件，未修改用户 Codex 配置。使用模型后端及检索路径均为真实 Codex 调用。MCP 为本地 Python 测试服务，项目数据为合成数据。
+
+| 运行 | 结果 |
+|---|---|
+| 独立验收 Agent 执行 YOKE_CODEX_TEST=1 | 29.623 秒，退出 0。模型选择 load_skill、read_file、mcp__inventory__get_version，服务端独立日志记录 1 次正确 RPC。终答含随机项目 Iris3895f2fc97、登记版本 80.80.3883 和 Skill 标记 check-0f1dfcd55706960e。 |
+| YOKE_CODEX_SEARCH_TEST=1 | 25.54 秒，退出 0。搜索事件返回 Python 官方公告的 URL，open_page 事件命中相同 URL，摘要核对到版本和日期。 |
+| python examples/codex_demo.py | 在同一次 CLI 任务中，load_skill → read_file → mcp__inventory__get_version → web_search → web_fetch 均成功，退出 0。登记版本 3.12.0，返回[官方发布日](https://www.python.org/downloads/release/python-3120/)为 2023 年 10 月 2 日。 |
+| 默认回归 | 60 项通过、7 项跳过、39 个子测试通过。跳过项中上述两个 Codex 测试已另行开启并通过。 |
+
+这条路径验证了 Yoke 使用真实模型选择工具、回填结果和访问托管检索服务。web_fetch 收到的是核对过打开事件的模型摘要。尚未验证原始 Responses API、Brave 直连、原生隔离桌面、截图读数及包含原生桌面的六次综合任务。

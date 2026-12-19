@@ -17,6 +17,37 @@ yoke skills list
 
 当前机器的依赖版本保存在 [requirements.lock](requirements.lock)。复现时可以先运行 `python -m pip install -r requirements.lock`，再运行 `python -m pip install --no-deps -e .`。构建时使用的 setuptools 版本见 [build-constraints.txt](build-constraints.txt)。
 
+### 复用本机 Codex 登录和检索
+
+本机 Codex 已用 ChatGPT 登录时，可直接使用以下命令。无需单独设置 OpenAI 或 Brave 的密钥。使用前确认终端中能找到 codex，且 codex login status 显示已登录。
+
+```sh
+yoke doctor --provider codex
+yoke run --provider codex --workspace examples '读 project.json 并告诉我项目名'
+yoke chat --provider codex --workspace examples
+python examples/codex_demo.py
+```
+
+最后一条在临时目录创建 Skill 和测试 inventory MCP 服务，查询 Python 登记版本的官方发布日期。确认搜索词和网页 URL 后分别输入 y。它会使用登录账号的模型和搜索额度，退出时清除临时项目。示例登记版本来自测试服务，发布日期来自官网查询。
+
+要常用这个后端，可在 ~/.config/yoke/config.toml 顶部设置 `provider = "codex"`。启用托管检索时使用以下配置替代后文的 Brave 配置。
+
+```toml
+provider = "codex"
+
+[web]
+provider = "codex"
+mode = "live"
+fetch_hosts = ["www.python.org"]
+```
+
+- [适配器](yoke/codex.py)从本机 Codex 的 config.toml 选择模型和推理档位，通过 [codex exec](https://developers.openai.com/codex/noninteractive/) 使用现有登录。默认沿用 web_search 模式，未配置时取 cached。明确禁用时不能由 Yoke 打开。当前支持内置 OpenAI 提供方，未加载 Codex profile 和自定义网关。
+- 每次决策启动独立的临时只读进程，使用结构化输出选择一个 Yoke 工具。Yoke 负责校验、审批、调用及结果回填。只传入当前会话和已注册工具的描述，不读取 auth.json，不自动导入 Codex 的 MCP、插件或个人 Skill。每步均有 CLI 启动开销，适合小任务。模型可见输入会发送给 Codex 服务。
+- web_search 使用实际搜索事件，web_fetch 校验打开事件与 URL 后返回模型提取摘要，标记为 model_summary。许可域控制 Yoke 提交给托管服务的 URL，无法约束远端检索服务内部网络。没有原始 HTML 时禁用依赖原文的 release-check 验收器。桌面图像仍使用 Responses 后端。
+- 实测版本为 codex-cli 0.179.0-alpha.5.1。运行 `YOKE_CODEX_TEST=1 YOKE_CODEX_SEARCH_TEST=1 python -m pytest -q -s tests/test_codex_live.py` 可单独复测随机登记任务和官网检索。
+
+### 使用 Responses API
+
 在终端环境中设置 `OPENAI_API_KEY` 和 `YOKE_MODEL`，使用支持 Responses 函数调用的模型。可选 `OPENAI_BASE_URL` 只应指向你信任的兼容服务。不要把凭据写入本仓库。模型会收到任务、技能和工具读到的资料，请只选择适合发送给该模型的工作区。
 
 ```sh
