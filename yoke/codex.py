@@ -11,14 +11,20 @@ from pathlib import Path
 from .core import Stop, ToolError, dump, schema
 
 
+def preferences():
+    """Read only preference fields. Never import credentials, commands or endpoints."""
+    home = Path(os.environ.get('CODEX_HOME', Path.home()/'.codex'))
+    path = home/'config.toml'
+    cfg = tomllib.loads(path.read_text()) if path.exists() else {}
+    return {k: cfg[k] for k in ('model', 'model_reasoning_effort', 'web_search', 'model_provider') if k in cfg}
+
+
 class Codex:
     def __init__(self):
         self.exe = shutil.which('codex')
         if not self.exe:
             raise ValueError('Install Codex CLI and run codex login')
-        home = Path(os.environ.get('CODEX_HOME', Path.home()/'.codex'))
-        path = home/'config.toml'
-        cfg = tomllib.loads(path.read_text()) if path.exists() else {}
+        cfg = preferences()
         self.model = cfg.get('model')
         self.effort = cfg.get('model_reasoning_effort')
         self.search = cfg.get('web_search', 'cached')
