@@ -1,5 +1,6 @@
 """Explicit opt-in only. The real model sees synthetic project data and isolated app images."""
 import os
+import secrets
 import sys
 import tempfile
 import unittest
@@ -44,6 +45,22 @@ class Live(unittest.IsolatedAsyncioTestCase):
             self.assertIn('release-check',skills.loaded)
             self.assertIn('Orchid',answer)
             self.assertTrue(any(i.get('name')=='read_file' for i in session.history))
+
+    @unittest.skipUnless(os.getenv('YOKE_STORY_TEST')=='1','requires vision model and isolated Docker lab')
+    async def test_pixels_without_text(self):
+        from openai import AsyncOpenAI
+        async with AsyncExitStack() as stack:
+            handlers = {t.name:t.handler for t in desktop_tools(dict(_stack=stack))}
+            view = await handlers['desktop_observe']()
+            focused = await handlers['desktop_click'](frame_id=view['frame_id'],target='field')
+            nonce = ''.join(secrets.choice('23456789ABCDEFGHJKLMNPQRSTUVWXYZ') for _ in range(8))
+            frame = await handlers['desktop_type'](frame_id=focused['frame_id'],text=nonce)
+            client = await stack.enter_async_context(AsyncOpenAI(max_retries=0))
+            result = await client.responses.create(model=os.environ['YOKE_MODEL'], store=False,
+                input=[dict(role='user',content=[
+                    dict(type='input_text',text='Read the eight characters in the text field. Return only those characters.'),
+                    dict(type='input_image',image_url=frame['image'])])])
+            self.assertEqual(result.output_text.strip(),nonce)
 
     @unittest.skipUnless(os.getenv('YOKE_STORY_TEST')=='1','requires vision model and isolated Docker lab')
     async def test_six_runs(self):

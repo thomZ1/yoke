@@ -59,8 +59,8 @@ transport = "isolated-worker"
 - Skill 目录采用 `<name>/SKILL.md`。默认扫描 ~/.config/yoke/skills。自动路径先给模型索引，显式 `--skill 名称` 在第一步前加载。参考[示例](examples/skills/release-check/SKILL.md)。
 - MCP 仅支持本地 stdio。工具通过白名单并被明确标为只读才可自动调用。示例 inventory 是测试服务，返回演示版本号。
 - web_search 需要 Brave Search API 密钥。web_fetch 只接受搜索返回的结果 ID，目标必须使用 HTTPS、匹配许可域名并解析为公网地址。直连模式拒绝代理重写的非公网地址和重定向。
-- `--desktop lab` 仅在具备图像能力的模型、Docker 与本地测试镜像同时可用时使用。通过 Tk 控件事件操作隔离的 DraftPad，支持可打印 ASCII。不会控制 Mac 的其他应用。默认导出新草稿到 ~/.local/state/yoke/drafts/。
-- 显式 `--skill release-check` 会开启[示例验收器](yoke/release.py)。输入必须符合演示协议，项目文件、inventory 返回及许可来源中的稳定版行缺一不可。页面行格式为 `1.4.4 2026-04-01T16:00:00Z`。该规则只适用于约定格式，普通网页调研勿指定这个示例 Skill。示例域名仅用于注入测试数据。
+- `--desktop lab` 仅在具备图像能力的模型、Docker 与本地测试镜像同时可用时使用。通过 Tk 控件事件操作隔离的 DraftPad，支持可打印 ASCII。不会控制 Mac 的其他应用。写入结果不确定时，该会话仍可观察，禁止再次输入和写文件。应先核查实际结果，再按需开始新会话。默认导出新草稿到 ~/.local/state/yoke/drafts/。
+- 显式 `--skill release-check` 会开启[示例验收器](yoke/release.py)。输入必须符合演示协议，项目文件、inventory 返回及许可来源中的稳定版行缺一不可。仅接受 /<project>/stable 或 /downloads 路径，后一种必须以“项目名 stable”标题开头。多条候选按发布时间选择当天最新一条。页面行格式为 `1.4.4 2026-04-01T16:00:00Z`。该规则只适用于约定格式，普通网页调研勿指定这个示例 Skill。示例域名仅用于注入测试数据。
 
 ## 验证
 
@@ -76,7 +76,7 @@ YOKE_MODEL_TEST=1 python -m pytest -q tests/test_live.py -k auto_skill
 YOKE_SEARCH_TEST=1 python -m pytest -q tests/test_live.py -k search
 docker build -t yoke-draftpad:local -f Dockerfile.desktop .
 YOKE_NATIVE_TEST=1 python -m pytest -q tests/test_desktop.py -k native
-YOKE_STORY_TEST=1 python -m pytest -q tests/test_live.py -k six_runs
+YOKE_STORY_TEST=1 python -m pytest -q tests/test_live.py -k 'six_runs or pixels_without_text'
 ```
 
-最后一项用真实模型、真实 MCP、隔离桌面和固定网页数据跑三组正反例。真实搜索另行测试。详见[验收记录](docs/acceptance.md)、[原始用户故事](docs/02-harness-acceptance.md)和[设计稿](docs/01-python-cli-harness.md)。设计稿描述初始目标，实际支持范围以上述实现及验收证据为准。
+最后一项要求模型从纯截图读出随机字符串，再用真实模型、真实 MCP、隔离桌面和固定网页数据跑三组正反例。真实搜索另行测试。详见[验收记录](docs/acceptance.md)、[原始用户故事](docs/02-harness-acceptance.md)和[设计稿](docs/01-python-cli-harness.md)。设计稿描述初始目标，实际支持范围以上述实现及验收证据为准。
