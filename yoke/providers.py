@@ -1,10 +1,10 @@
 """API and loopback providers. Every model receives (history, tools) and returns a list of items."""
 
-import os
 from urllib.parse import urlsplit
 
 import httpx
 
+from .effort import effort_value
 from .tools import Stop
 
 
@@ -16,10 +16,26 @@ def choose_provider(requested, api_ready, status):
     return "openai" if requested == "responses" else requested
 
 
-def responses(client, model_name):
+def _confirmed(status, items, hosted):
+    action = "web_search_call" if hosted else "function_call"
+    if (
+        status != "completed"
+        or not isinstance(items, list)
+        or any(
+            not isinstance(i, dict)
+            or i.get("status", "completed") != "completed"
+            or i.get("type") not in ("message", "reasoning", action)
+            for i in items
+        )
+    ):
+        raise Stop(4, "incomplete_response")
+    return items
+
+
+def responses(client, model_name, effort=None):
     """OpenAI SDK path, including encrypted reasoning for stateless follow-up."""
 
-    async def model(history, specs):
+    async def model(history, specs, include=None):
         from openai import APIStatusError
 
         try:
@@ -28,16 +44,17 @@ def responses(client, model_name):
                 input=history,
                 tools=specs,
                 store=False,
-                include=["reasoning.encrypted_content"],
+                include=include or ["reasoning.encrypted_content"],
+                **_reasoning(model.effort),
             )
         except APIStatusError as exc:
             if exc.code == "context_length_exceeded":
                 raise Stop(4, "context_overflow") from None
             raise
-        if result.status != "completed":
-            raise Stop(4, "incomplete_response")
-        return [item.model_dump(mode="json", exclude_none=True) for item in result.output]
+        items = [item.model_dump(mode="json", exclude_none=True) for item in result.output or []]
+        return _confirmed(result.status, items, include is not None)
 
+    model.effort = effort
     return model
 
 
@@ -47,10 +64,12 @@ def _messages(history):
     for item in history:
         kind = item.get("type")
         if kind == "function_call":
-            if not messages or "tool_calls" not in messages[-1]:
-                messages.append(dict(role="assistant", content=None, tool_calls=[]))
+            if not messages or messages[-1]["role"] != "assistant":
+                messages.append(dict(role="assistant", content=None))
             fn = dict(name=item["name"], arguments=item["arguments"])
-            messages[-1]["tool_calls"].append(dict(id=item["call_id"], type="function", function=fn))
+            messages[-1].setdefault("tool_calls", []).append(
+                dict(id=item["call_id"], type="function", function=fn)
+            )
         elif kind == "function_call_output":
             if not isinstance(item["output"], str):
                 raise Stop(4, "text_only_provider")
@@ -61,10 +80,12 @@ def _messages(history):
             if isinstance(content, list):
                 content = "".join(piece["text"] for piece in content)
             messages.append(dict(role="system" if role == "developer" else role, content=content))
+        if "reasoning_content" in item:
+            messages[-1]["reasoning_content"] = item["reasoning_content"]
     return messages
 
 
-def _items(choice):
+def _items(choice, deepseek=False):
     message = choice["message"]
     calls = message.get("tool_calls") or []
     if choice["finish_reason"] != ("tool_calls" if calls else "stop"):
@@ -85,15 +106,53 @@ def _items(choice):
         items.append(
             dict(type="function_call", call_id=call["id"], name=fn["name"], arguments=fn["arguments"])
         )
+    # DeepSeek requires previous assistant reasoning on tool continuations.
+    if deepseek and items and isinstance(message.get("reasoning_content"), str):
+        items[0]["reasoning_content"] = message["reasoning_content"]
     return items
 
 
-def compatible(client, url, model, protocol, deepseek=False):
-    """Translate at the network boundary. Never forward OpenAI-only include fields."""
+def _reasoning(effort, chat=False, deepseek=False):
+    if not effort:
+        return {}
+    if chat and deepseek and effort == "none":
+        return {"thinking": {"type": "disabled"}}
+    return {"reasoning_effort": effort} if chat else {"reasoning": {"effort": effort}}
+
+
+def _check_status(response):
+    if response.is_success:
+        return
+    try:
+        code = response.json()["error"]["code"]
+    except (KeyError, ValueError, TypeError):
+        code = None
+    if code in ("context_length_exceeded", "context_window_exceeded"):
+        raise Stop(4, "context_overflow")
+    raise Stop(4, f"provider_http_{response.status_code}")
+
+
+async def _stream(client, endpoint, payload, progress):
+    from .chatgpt import completed
+
+    async with client.stream("POST", endpoint, json=payload) as response:
+        if not response.is_success:
+            await response.aread()
+            _check_status(response)
+        if response.headers.get("content-type", "").startswith("application/json"):
+            await response.aread()
+            return response.json()
+        return dict(status="completed", output=await completed(response, progress))
+
+
+def compatible(client, url, model, protocol, deepseek=False, *, effort=None, stream=False):
+    """Translate at the network boundary. Only explicit hosted searches request extra fields."""
     chat = protocol == "chat_completions"
+    if type(stream) is not bool or (chat and stream):
+        raise ValueError("stream=true requires Responses protocol")
     endpoint = url + ("/chat/completions" if chat else "/responses")
 
-    async def request(history, specs):
+    async def request(history, specs, include=None):
         if chat:
             tools = [
                 dict(type="function", function={k: v for k, v in spec.items() if k != "type"})
@@ -106,32 +165,29 @@ def compatible(client, url, model, protocol, deepseek=False):
                     dict(i, role="system") if i.get("role") == "developer" else i for i in history
                 ]
             payload = dict(model=model, input=history, tools=specs)
+            if include is not None:
+                payload["include"] = include
+            if not deepseek:
+                payload["store"] = False
+        payload.update(_reasoning(request.effort, chat, deepseek))
         try:
-            response = await client.post(endpoint, json=payload)
+            if stream:
+                payload["stream"] = True
+                data = await _stream(client, endpoint, payload, request.progress)
+            else:
+                response = await client.post(endpoint, json=payload)
+                _check_status(response)
+                data = response.json()
         except httpx.ConnectError:
             if urlsplit(url).hostname in ("localhost", "127.0.0.1", "::1"):
                 raise Stop(4, "未连上本地模型服务，请检查服务是否运行及 base_url 端口。") from None
             raise
-        if not response.is_success:
-            try:
-                code = response.json()["error"]["code"]
-            except (KeyError, ValueError, TypeError):
-                code = None
-            if code in ("context_length_exceeded", "context_window_exceeded"):
-                raise Stop(4, "context_overflow")
-            raise Stop(4, f"provider_http_{response.status_code}")
-        data = response.json()
         if chat:
-            return _items(data["choices"][0])
-        items = data["output"]
-        if data.get("status") != "completed" or any(
-            i.get("status", "completed") != "completed"
-            or i["type"] not in ("message", "reasoning", "function_call")
-            for i in items
-        ):
-            raise Stop(4, "incomplete_response")
-        return items
+            return _items(data["choices"][0], deepseek)
+        return _confirmed(data.get("status"), data.get("output"), include is not None)
 
+    request.effort = effort
+    request.progress = None
     return request
 
 
@@ -143,44 +199,22 @@ async def api_model(stack, cfg):
     protocol = options.get("protocol", "responses")
     if protocol not in ("responses", "chat_completions"):
         raise ValueError("Unsupported provider protocol")
-    url = options.get("base_url", "")
-    env = options.get("api_key_env")
-    if name == "deepseek":
-        url = url or "https://api.deepseek.com"
-        env = env or "DEEPSEEK_API_KEY"
-    if name == "openai":
-        url = url or os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1"
-        env = env or "OPENAI_API_KEY"
-    if not url:
-        raise ValueError("Configure base_url for this provider")
-    url = url.rstrip("/")
-    parsed = urlsplit(url)
-    loopback = parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1", "::1")
-    if (
-        not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-        or (parsed.scheme != "https" and not loopback)
-    ):
-        raise ValueError("Use HTTPS or a loopback endpoint")
-    if not env and not loopback:
-        raise ValueError("Only a loopback model can omit api_key_env")
-    key = os.getenv(env) if env else None
-    if env and not key:
-        raise ValueError(f"Set {env} for {name}")
+    from .provider_admin import connection
+
+    effort = effort_value(cfg)
+    url, env, key = connection(name, options)
+    stream = options.get("stream", False)
     cfg["route_id"] = [protocol, url, env]
-    if name == "openai" and protocol == "responses":
+    if name == "openai" and protocol == "responses" and not stream:
         from openai import AsyncOpenAI
 
         sdk = AsyncOpenAI(
             api_key=key,
             base_url=url,
             max_retries=0,
-            http_client=httpx.AsyncClient(follow_redirects=False),
+            http_client=httpx.AsyncClient(follow_redirects=False, trust_env=False),
         )
-        return responses(await stack.enter_async_context(sdk), model)
+        return responses(await stack.enter_async_context(sdk), model, effort)
 
     client = await stack.enter_async_context(
         httpx.AsyncClient(
@@ -190,4 +224,4 @@ async def api_model(stack, cfg):
             follow_redirects=False,
         )
     )
-    return compatible(client, url, model, protocol, name == "deepseek")
+    return compatible(client, url, model, protocol, name == "deepseek", effort=effort, stream=stream)

@@ -12,6 +12,8 @@ from contextlib import AsyncExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 
+import httpx
+
 from .auth import Auth, AuthError
 from .codex import preferences
 from .core import Session, Stop, ToolError, dump
@@ -156,7 +158,13 @@ async def manage(args):
         from .runtime import route_config
 
         cfg = route_config(args)
-        if cfg["standalone"]:
+        name = args.provider or cfg.get("provider") or cfg.get("default_provider")
+        if name not in (None, "chatgpt", "codex") and (args.provider or not cfg["standalone"]):
+            from .provider_admin import list_models
+
+            print(dump(await list_models(cfg, "openai" if name == "responses" else name)))
+            return 0
+        if cfg["standalone"] or name == "codex":
             print(dump([dict(route=route, source=source) for route, source in models(cfg)]))
             return 0
         async with AsyncExitStack() as stack:
@@ -211,6 +219,12 @@ async def interact(session, args):
                     print(dump(session.skills.index()))
                 case ["/mcp"]:
                     print(dump([tool.name for tool in session.external]))
+                case ["/effort", *values] if len(values) <= 1:
+                    from .effort import set_effort
+
+                    if values:
+                        set_effort(session, values[0])
+                    print(cfg.get("model_reasoning_effort") or "default")
                 case ["/model"]:
                     print(dump(dict(provider=cfg["provider"], model=cfg["model"])))
                 case ["/model", provider, *rest] if len(rest) <= 1:
@@ -221,7 +235,9 @@ async def interact(session, args):
                     warn("Switching provider with fresh history.")
                     return None
                 case _:
-                    warn("/model [provider [model]], /tools, /mcp, /skills, /context, /compact, /exit")
+                    warn(
+                        "/model [provider [model]], /effort [level], /tools, /mcp, /skills, /context, /compact, /exit"
+                    )
             continue
         code, _ = await session.turn(text)
         memory.save()
@@ -230,6 +246,19 @@ async def interact(session, args):
 
 
 async def start(args):
+    if args.command == "provider":
+        from .provider_admin import check_api, configure_provider
+
+        if args.action == "check":
+            if args.params:
+                raise ValueError("yoke provider check [--provider NAME] [--model MODEL] [--effort low]")
+            cfg, _, _ = configure(args, Auth(), warn)
+            print(await check_api(cfg))
+        else:
+            if args.provider or args.model or args.effort:
+                raise ValueError("仅 check 支持这些选项，请查看 yoke provider --help")
+            print("已保存服务商", configure_provider([args.action, *args.params]))
+        return 0
     if args.command in ("login", "auth", "models"):
         return await manage(args)
 
@@ -270,10 +299,14 @@ async def start(args):
                     dict(
                         provider=cfg["provider"],
                         model=cfg["model"] or prefs.get("model"),
+                        effort=cfg.get("model_reasoning_effort") or "default",
                         chatgpt=status.get("plan_enabled", False),
                         timezone=str(cfg["zone"]),
                         skills=list(skills.index()),
-                        mcp=list(cfg.get("mcp", {})),
+                        mcp=[k for k, v in cfg.get("mcp", {}).items() if v.get("enabled", True)],
+                        disabled_mcp=[
+                            k for k, v in cfg.get("mcp", {}).items() if not v.get("enabled", True)
+                        ],
                         search=cfg.get("web", {}).get("provider"),
                         computer=cfg.get("computer", {}).get("app"),
                         standalone=cfg["standalone"],
@@ -324,9 +357,25 @@ def main():
     account.add_argument("--new", action="store_true")
     account.add_argument("--account", metavar="LABEL")
     commands.add_parser("auth").add_argument("action", choices=["status", "logout"])
-    inventory = commands.add_parser("models", help="List ChatGPT models or standalone routes")
+    inventory = commands.add_parser("models", help="Query provider models or list standalone routes")
+    inventory.add_argument("--provider")
     inventory.add_argument("--standalone", action="store_true")
     inventory.add_argument("--config", type=Path)
+    admin = commands.add_parser(
+        "provider",
+        help="Manage API routes or run a two-request tool check",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""yoke provider import [NAME]
+yoke provider add|edit NAME BASE_URL MODEL KEY_ENV [responses|chat_completions]
+yoke provider check [--provider NAME] [--model MODEL] [--effort low]
+Use an environment variable name only. The check makes two billable API requests.""",
+    )
+    admin.add_argument("action", choices=["import", "add", "edit", "check"])
+    admin.add_argument("params", nargs="*")
+    admin.add_argument("--provider")
+    admin.add_argument("--model")
+    admin.add_argument("--effort")
+    admin.set_defaults(workspace=Path.cwd(), config=None, timezone=None, desktop=None, skill=None)
     for name in ("run", "chat", "doctor", "skills", "tools"):
         sub = commands.add_parser(name)
         sub.add_argument(
@@ -349,6 +398,7 @@ def main():
             sub.add_argument("--mode", choices=("build", "plan"))
             sub.add_argument("--sandbox", choices=("workspace", "read-only", "strict"))
         sub.add_argument("--model")
+        sub.add_argument("--effort", help="Reasoning effort, default omits the parameter")
         sub.add_argument("--desktop")
         sub.add_argument("--skill")
         sub.add_argument("--json", action="store_true")
@@ -358,7 +408,7 @@ def main():
             sub.add_argument("action", choices=["list"])
     try:
         argv = sys.argv[1:] or ["chat"]
-        if argv[0] == "--standalone":
+        if argv[0] in ("--standalone", "--effort", "--provider", "--model"):
             argv = ["chat", *argv]
         return asyncio.run(start(parser.parse_args(argv)))
     except KeyboardInterrupt:
@@ -366,6 +416,9 @@ def main():
     except Stop as stop:
         warn(stop.reason)
         return stop.code
+    except httpx.HTTPError:
+        warn("无法连接服务，请检查地址与网络")
+        return 4
     except (ValueError, KeyError, ToolError, OSError, TypeError, AuthError) as exc:
         warn("Configuration or I/O error: " + str(exc))
         return 2

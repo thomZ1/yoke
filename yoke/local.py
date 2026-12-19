@@ -115,7 +115,11 @@ def _workspace_target(
                 home = Path.home()
                 if info.st_nlink > 1:
                     raise ToolError("denied", "Hard-linked files are private.", terminal=True)
-                private = [home / ".local/state/yoke/sessions", home / ".config/yoke/chatgpt"]
+                private = [
+                    home / ".local/state/yoke/sessions",
+                    home / ".config/yoke/chatgpt",
+                    home / ".config/yoke/keys",
+                ]
                 if name.casefold() in ("auth.json", "config.toml"):
                     private.extend(
                         [Path(os.getenv("CODEX_HOME", home / ".codex")), home / ".config/yoke"]

@@ -15,6 +15,8 @@ from . import commands, view
 from .core import Stop, dump
 from .workbench import Route
 
+ROUTE_COMMANDS = ("/provider", "/model", "/models", "/new", "/clear")
+
 STATUS = {
     "completed": "完成",
     "cancelled": "已中断",
@@ -92,6 +94,7 @@ class Terminal:
             self.state.update(
                 provider=s.cfg["provider"],
                 model=s.cfg.get("model") or s.cfg["provider"],
+                effort=s.cfg.get("model_reasoning_effort") or "default",
                 session=s.cfg.get("session"),
                 mode=s.policy.mode,
                 sandbox=s.policy.sandbox,
@@ -207,6 +210,7 @@ class Terminal:
         if text.startswith("/") and " " not in text and "\n" not in text:
             query = text[1:].lower()
             rows = [("/" + k, v) for k, v in commands.COMMANDS.items() if query in k or query in v]
+            rows.sort(key=lambda row: row[0] != text)
             self.open_menu("slash", "命令", rows)
         elif self.panel == "slash":
             self.dismiss()
@@ -254,7 +258,7 @@ class Terminal:
                 self.warn(f"操作未完成 · {reason}")
                 self.progress("保留原会话" if self.session else "未连接 · /model 选择模型")
             finally:
-                if text and text.split()[0] in ("/model", "/models", "/new", "/clear"):
+                if text and text.split()[0] in ROUTE_COMMANDS:
                     self.changing = False
                 self.task = None
                 self.state["busy"] = False
@@ -300,9 +304,9 @@ class Terminal:
                 key = choices[self.state["selected"]][0]
                 text = key if self.panel == "slash" else f"/{self.panel} {key}"
             self.dismiss()
-            buffer.reset(append_to_history=True)
+            buffer.reset(append_to_history=not text.startswith("/provider "))
             if text:
-                if text.split()[0] in ("/model", "/models", "/new", "/clear"):
+                if text.split()[0] in ROUTE_COMMANDS:
                     self.changing = True
                 self.queue.put_nowait(text)
 

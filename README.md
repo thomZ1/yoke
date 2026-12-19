@@ -17,9 +17,21 @@ yoke skills list
 
 当前机器的依赖版本保存在 [requirements.lock](requirements.lock)。复现时可以先运行 `python -m pip install -r requirements.lock`，再运行 `python -m pip install --no-deps -e .`。构建时使用的 setuptools 版本见 [build-constraints.txt](build-constraints.txt)。
 
+### 直接使用自己的 API
+
+默认配置位于 `~/.config/yoke/config.toml`。参照 [yoke.toml](examples/yoke.toml) 设置模型、思考强度、检索与 MCP。若已在 Codex 里配置自定义 Responses API，可执行以下命令一次性导入。`gateway` 是新服务商名。已有默认服务商时可用 `/provider gateway` 切换。
+
+```sh
+yoke provider import gateway
+yoke models --provider gateway
+yoke --provider gateway --effort low
+```
+
+`/provider models` 查询接口模型，`/effort` 当场调整强度，`/settings save` 保存到当前工作区。`/provider check` 会用两次计费请求检查模型与函数回填。详见[服务商管理](docs/providers.md)、[MCP 写法](docs/mcp.md)及[验收记录](docs/13-provider-workbench.md)。
+
 ### 不使用订阅
 
-已有支持函数调用的本机 Chat Completions 服务时，可直接运行下列命令。默认访问 `http://127.0.0.1:8080/v1` 的 `default_model`，用 `--model` 指定其他模型名。
+已有支持函数调用的本机 Chat Completions 服务时，可直接运行下列命令。未指定默认服务商时访问 `http://127.0.0.1:8080/v1` 的 `default_model`，用 `--model` 指定其他模型名。
 
 ```sh
 yoke doctor --standalone
@@ -71,7 +83,7 @@ Plan 与 Build 在 workspace 下均支持审批联网，确认搜索词和打开
 首次使用 ChatGPT 套餐先运行 `yoke login`。全屏工作台显示当前工作区、模型、模式、工具和上下文用量。执行时显示当前步骤、工具名、审批、耗时及结果。输入 `/` 或按 Ctrl+P 打开命令面板。↑↓ 选择，Enter 执行。Tab 在正文切换 Build / Plan，在菜单补全。Esc 关闭面板或中断当前任务。写入等审批只接受 Y 单次授权。Ctrl+D 或 /exit 退出。
 
 - `/model` 切换模型，`/permissions` 选择工具级沙箱，`/plugins` 管理内置工具组，`/mcp` 切换已连接服务的工具可见性。权限范围详见[工具限制](docs/terminal-policy.md)。macOS Shell 使用系统进程沙箱，MCP 不在该边界内。
-- `/settings` 调整详情和自动压缩。`/settings save` 为当前工作区和配置文件保存终端偏好。模型路由保留在 TOML 中配置。
+- `/settings` 调整详情和自动压缩。`/settings save` 为当前工作区和配置文件保存服务商、模型、思考强度和终端偏好。
 - 非交互管道、`--json`、`TERM=dumb` 或 `--plain` 使用原有文本路径。更多见[终端设计和快捷键](docs/05-terminal.md)与[独立终端验收](docs/terminal-qa.md)。
 
 ### 从最小循环到真实任务

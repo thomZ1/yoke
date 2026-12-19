@@ -14,7 +14,7 @@ _CUA = "unified-computer-use@openai-bundled"
 
 @dataclass(frozen=True)
 class Discover:
-    """Only constructed by automatic imports. Every discovered call requires approval."""
+    """Only constructed for discovered tools. Every discovered call requires approval."""
 
     enabled: set[str] | None
     disabled: set[str]
@@ -44,7 +44,7 @@ def _server(source, policy, *, discovered=None):
         if discovered in ("node_repl", "cua_repl"):
             disabled.add("turn_ended")
         if enabled is not None and not enabled - disabled:
-            raise ValueError("all tools disabled")
+            return {"enabled": False}
         policy = {"_discover": Discover(enabled, disabled)}
     else:
         tools = _names(policy, "tools") - disabled
@@ -59,7 +59,9 @@ def _server(source, policy, *, discovered=None):
         command = os.path.expanduser(server["command"])
         if "/" not in command:
             command = shutil.which(command)
-            if discovered is not None and command and Path(command).resolve().is_relative_to(Path.cwd()):
+            if discovered is not None and not command:
+                raise FileNotFoundError("command not found on PATH")
+            if discovered is not None and Path(command).resolve().is_relative_to(Path.cwd()):
                 raise ValueError("refusing executable from current workspace")
         if not command or not os.path.isabs(command):
             raise ValueError("command must resolve to an absolute path")
@@ -171,7 +173,7 @@ def _automatic_servers(cfg, source, plugins, warn):
                     if k in os.environ and not k.startswith("BROWSER_USE_ACCESS_")
                 ]
             servers[name] = server
-        except (TypeError, ValueError, RuntimeError):
+        except (TypeError, ValueError, RuntimeError, FileNotFoundError):
             warn(f"Skipping incompatible Codex MCP {name}")
 
 
@@ -219,3 +221,38 @@ def apply_imports(cfg, warn, *, automatic=False):
             if policy.get("required"):
                 raise ValueError(message) from None
             warn(message)
+
+
+def configure_mcp(cfg):
+    """Normalize explicit Codex-style tables before any automatic discovery."""
+    declared = cfg.pop("mcp_servers", {})
+    if not isinstance(declared, dict):
+        raise ValueError("Expected [mcp_servers.NAME]")
+    supported = {
+        *_TRANSPORT,
+        "enabled",
+        "required",
+        "enabled_tools",
+        "disabled_tools",
+        "startup_timeout_sec",
+    }
+    for name, entry in declared.items():
+        servers = cfg.setdefault("mcp", {})
+        if name in servers or not isinstance(entry, dict) or not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            raise ValueError(f"Invalid or duplicate MCP declaration: {name}")
+        # Even a disabled local entry must shadow a same-name automatic import.
+        if entry.get("enabled", True) is False:
+            servers[name] = {"enabled": False}
+            continue
+        if extra := entry.keys() - supported:
+            raise ValueError(f"MCP {name}: unsupported settings {', '.join(sorted(extra))}")
+        try:
+            server = _server(entry, {}, discovered=name)
+        except FileNotFoundError:
+            # Report at MCP startup, keeping optional missing commands non-fatal.
+            server = {"_unavailable": "command not found on PATH"}
+        except ValueError as exc:
+            raise ValueError(f"MCP {name}: {exc}") from None
+        server["startup_seconds"] = entry.get("startup_timeout_sec", 10)
+        server["required"] = entry.get("required", False)
+        servers[name] = server

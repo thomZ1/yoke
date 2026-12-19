@@ -1,0 +1,33 @@
+# 按需合并到 ~/.config/yoke/config.toml。不要把密钥填在这里。
+provider = "gateway"
+standalone = true
+
+[providers.gateway]
+protocol = "responses"
+base_url = "https://api.example.com/v1"
+model = "your-model"
+api_key_env = "GATEWAY_API_KEY"
+model_reasoning_effort = "medium"
+efforts = ["low", "medium", "high"]
+# stream = true  # 仅在 Responses 服务支持 SSE 时打开
+
+[web]
+provider = "responses"
+enabled = false  # 服务商支持托管 web_search 时改成 true
+
+[browser]
+enabled = false  # 使用下面的独立浏览器，避免重复启动
+
+[mcp_servers.playwright]
+enabled = false  # 检查安装路径后再开启
+command = "node"
+args = ["/ABS/yoke/.venv/browser/node_modules/@playwright/mcp/cli.js", "--headless", "--isolated", "--browser", "chrome"]
+enabled_tools = ["browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_close"]
+startup_timeout_sec = 10
+
+[mcp_servers.docs]
+enabled = false
+url = "https://example.com/mcp"
+bearer_token_env_var = "DOCS_MCP_TOKEN"
+enabled_tools = ["search", "read"]
+disabled_tools = ["delete"]

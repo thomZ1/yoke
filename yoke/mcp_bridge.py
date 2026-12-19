@@ -235,6 +235,8 @@ async def mcp_tools(config: dict, stack: AsyncExitStack, warn: Callable[[str], N
             continue
         resources = AsyncExitStack()
         try:
+            if options.get("_unavailable"):
+                raise _StartupError("command not found on PATH")
             server = _Server(name, options, warn)
             async with asyncio.timeout(server.timeout):
                 await server.connect(options, resources)

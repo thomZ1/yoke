@@ -2,6 +2,23 @@
 
 Yoke 从 `~/.config/yoke/config.toml` 读取配置。修改后重新启动会话。`yoke doctor` 查看名称和配置，`yoke tools list` 会真正启动服务并协商工具目录。只有在确认命令、工作目录、环境和远端地址可信后才连接。工具白名单约束模型能发起的 RPC，子进程本身拥有启动用户的系统权限。
 
+## 直接使用 Codex 风格的服务声明
+
+在用户 TOML 中写入下列表格，替换为可信的绝对路径。`yoke tools list` 检查实际连接结果。进入 `yoke` 后用 `/mcp` 区分已连接、会话关闭、配置禁用和连接失败。示例中的测试服务随仓库提供。
+
+```toml
+[mcp_servers.inventory]
+command = "/ABS/yoke/.venv/bin/python"
+args = ["/ABS/yoke/examples/inventory.py"]
+enabled_tools = ["get_version"]
+startup_timeout_sec = 10
+required = false
+```
+
+- 也支持以 `url` 和 `bearer_token_env_var` 声明 Streamable HTTP，参见 [yoke.toml](../examples/yoke.toml)。`command` 可指定 PATH 中的已安装命令，拒绝从当前工作区自动解析可执行文件。进程参数可设 `args`、`cwd`、`env_vars`、`env`。
+- 省略 `enabled_tools` 会发现所有兼容工具，空列表会关闭该服务。`disabled_tools` 优先。每次调用均需批准。启动失败默认给出警告，`required = true` 才会中止。`enabled = false` 同时阻止从 Codex 自动载入同名服务。显式声明在独立模式下仍然有效。
+- 兼容以上字段子集。旧式 `[mcp.NAME]` 可细分只读授权。两种写法不要同名，也不要混用各自的授权字段。启用自配 Playwright 时可用 `[browser]` 下的 `enabled = false` 关闭额外的自动浏览器。
+
 ## 无参数入口
 
 `yoke`、`yoke chat`、`yoke skills list`、`yoke tools list` 和 `yoke doctor` 在没有指定 --config 和 [imports.codex] 时读取用户的 Codex 配置。doctor 和技能清单不启动服务。聊天和工具清单实际启动已启用的兼容 MCP，每个自动发现服务启动超时上限 5 秒。服务启动本身会运行受信任的本机程序。自动发现的调用一律需要确认，模型不能自行把服务标为只读。源端禁用、工具名单和 Yoke 同名服务设置优先。关闭自动导入可在 `~/.config/yoke/config.toml` 加入

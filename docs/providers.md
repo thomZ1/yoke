@@ -34,9 +34,28 @@ window_tokens = 32768
 - 模拟协议测试可运行 `python -m pytest -q tests/test_routes.py tests/test_blueprint_acceptance.py`。设置 DEEPSEEK_API_KEY 后可显式运行 `YOKE_DEEPSEEK_TEST=1 python -m pytest -q tests/test_deepseek_live.py`。此项消耗 DeepSeek 账户额度，向模型发送一个临时随机标记，要求调用 read_file 并核对终答。
 
 
+## 服务商管理与思考强度
+
+默认入口是 `~/.config/yoke/config.toml`。参考[完整样例](../examples/yoke.toml)，合并所需配置。Yoke 不会自动加载当前项目里的 TOML。切换模型或服务商会开启空白对话。连接配置错误时保留原会话，远端是否接受请求需通过实测确认。
+
+| 在交互终端里输入 | 效果 |
+| --- | --- |
+| `/provider`、`/provider help` | 选择服务商，查看管理命令 |
+| `/provider add lab https://api.example.com/v1 my-model LAB_API_KEY responses` | 添加新名称。只填写环境变量名，密钥在启动 Yoke 前设置。修改时用 `edit` 替换 `add`，也支持 `chat_completions` |
+| `/provider import gateway` | 从当前用户 Codex 配置中导入自定义 Responses 服务，已有名称不会覆盖 |
+| `/provider lab`、`/model lab my-model` | 使用该服务的默认模型或指定模型。修改当前服务的配置后，执行 `/new` 重连 |
+| `/provider models` | 查询当前 API 的 `/models`。列表用于选择，具体模型还要验证权限和函数调用。接口不支持列表时手动指定模型 |
+| `/provider check` | 在独立的短会话中请求一次函数调用，再提交随机值验回填，会产生 API 用量 |
+| `/effort`、`/effort low`、`/effort default` | 查看档位或立即调整，保留对话。`default` 省略 API 的强度字段 |
+| `/settings save` | 只为当前工作区与配置路径保存偏好。保存的模型和强度不会跨普通模式、独立模式自动套用 |
+
+启动参数 `--effort` 优先于交互终端保存的相同服务商和模型偏好，再依次取 `[providers.NAME]`、顶层 `model_reasoning_effort`、服务默认值。Responses 请求使用 `reasoning.effort`，Chat Completions 使用 `reasoning_effort`。不同模型支持的档位不同，可在服务商表中用 `efforts` 限制菜单和输入。只有 Responses 支持可选 `stream = true`。支持托管检索的 Responses API 可加 `[web]` 与 `provider = "responses"`，搜索和打开结果各自审批、单独请求、核验返回事件。网页内容是模型提取摘要。服务商不支持时关闭该配置。
+
+Shell 中可以用 `yoke provider import gateway`、`yoke provider add ...`、`yoke provider edit ...`、`yoke models --provider gateway`、`yoke provider check --provider gateway --effort low`。管理命令写入用户配置，保留原有注释和其他表。首次添加且没有指定默认路由时设为默认。显式导入只读取 Codex 用户 TOML 中的自定义 API 配置，不复制订阅登录态。优先使用 `env_key`，否则把静态令牌保存到本机 `~/.config/yoke/keys/` 下的独立明文文件，目录权限 0700、文件权限 0600，按服务名和地址绑定。更换地址不会带上原来的托管密钥。不要把密钥目录加入版本控制或同步给他人。已授权启动的外部 MCP 进程有自己的系统权限。
+
 ## 独立模式与本地模型
 
-`yoke --standalone` 是 `yoke chat --standalone` 的快捷入口。一次性执行用 `yoke run --standalone`。该模式跳过 Codex 发现和订阅鉴权，禁止切换到 chatgpt、codex 或使用其托管搜索。命令行直接选择其他 API 的例子是 `yoke chat --standalone --provider deepseek`，需要单独的密钥。独立模式下 `yoke models` 只列出路由，出现名称不代表服务已启动或有额度。`yoke login` 和 `yoke auth` 是单独的订阅账号管理命令。
+`yoke --standalone` 是 `yoke chat --standalone` 的快捷入口。一次性执行用 `yoke run --standalone`。该模式跳过 Codex 发现和订阅鉴权，禁止切换到 chatgpt、codex 或使用其托管搜索。命令行直接选择其他 API 的例子是 `yoke chat --standalone --provider deepseek`，需要单独的密钥。独立模式下不带 `--provider` 的 `yoke models` 只列出配置路由，出现名称不代表服务已启动或有额度。`yoke login` 和 `yoke auth` 是单独的订阅账号管理命令。
 
 一个可持续使用的独立配置如下，置于 `~/.config/yoke/config.toml`。默认的本地模型地址和名称可省略，命令行 `--model` 优先。显式 `--config` 仍可替换整个文件。
 
