@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import logging
+import json
 import os
 import shutil
 import sys
@@ -28,6 +29,18 @@ class Events:
         root = Path.home()/'.local/state/yoke'
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path = root/'events.jsonl'
+        pending = set()
+        if self.path.exists():
+            with self.path.open() as log:
+                for line in log:
+                    row = json.loads(line)
+                    key = (row['session_id'], row.get('call_id'))
+                    if row.get('effect') in ('input','write') and row['type']=='tool.start':
+                        pending.add(key)
+                    elif row['type']=='tool.end' and row['status']!='unknown_effect':
+                        pending.discard(key)
+        if pending:
+            warn(f'Check {len(pending)} unresolved actions in {self.path} before retrying')
 
     def __call__(self, event, **data):
         if event == 'turn.start':
@@ -50,6 +63,8 @@ class Events:
 
 
 async def prompt(message):
+    if not sys.stdin.isatty():
+        return (await asyncio.to_thread(sys.stdin.readline)).strip()
     loop = asyncio.get_running_loop()
     future = loop.create_future()
     print(message, end='', file=sys.stderr, flush=True)
@@ -82,7 +97,7 @@ async def start(args):
     path = Path.home()/'.config/yoke/config.toml'
     cfg = tomllib.loads(path.read_text()) if path.exists() else {}
     machine = args.json
-    model_name = os.getenv(cfg.get('model_env','ZETTA_MODEL')) or os.getenv('YOKE_MODEL')
+    model_name = os.getenv(cfg.get('model_env','YOKE_MODEL'))
     key = os.getenv('OPENAI_API_KEY')
     root = args.workspace.resolve(strict=True)
     if not root.is_dir():
@@ -133,6 +148,10 @@ async def start(args):
 
         verifier = None
         if args.skill == 'release-check':
+            if not any(t.name=='mcp__inventory__get_version' for t in external):
+                raise ValueError('inventory.get_version is required')
+            if not cfg.get('web') or not os.getenv(cfg['web'].get('api_key_env','BRAVE_SEARCH_API_KEY')):
+                raise ValueError('Search credentials required')
             from .release import Release
             verifier = Release(cfg['zone'], bool(args.desktop))
         session = Session(cfg, model, tools, skills, Events(machine), approve,

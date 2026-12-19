@@ -50,8 +50,14 @@ def output(cid, data):
     data = data.copy()
     image = data.pop('image', None)
     raw = dump(data).encode()
-    short = len(raw) > 8192
-    text = dump(dict(truncated=True, bytes=len(raw), excerpt=raw[:7900].decode(errors='ignore'))) if short else raw.decode()
+    short = len(raw) > 8192 or data.get('truncated', False)
+    text = raw.decode()
+    if len(raw) > 8192:
+        excerpt = data.get('text', text)
+        size = data.get('original_bytes', len(excerpt.encode()))
+        while len(text.encode()) > 8192:
+            excerpt = excerpt[:min(7900, len(excerpt)*9//10)]
+            text = dump(dict(truncated=True, original_bytes=size, bytes=size, text=excerpt))
     if image:
         if len(image) > 1398200:
             raise ToolError('image_limit', 'Image exceeds 1 MiB', True)
@@ -134,6 +140,8 @@ class Session:
             uncertain = started and tool.effect in ('write', 'input') and error.code not in ('denied','stale_frame')
             code = 'unknown_effect' if uncertain else error.code
             self.close_call(call, code, str(error))
+            if code == 'missing_key':
+                raise Stop(2, code)
             if code == 'denied':
                 raise Stop(3, code)
             if uncertain or error.terminal:
@@ -201,6 +209,8 @@ class Session:
             self.emit('model.request', step=step)
             items = await self.model(self.history.copy(), specs)
             self.emit('model.response', step=step)
+            if self.tick()-start >= cfg.get('turn_seconds', 180):
+                raise Stop(5,'deadline')
             calls = [x for x in items if x['type']=='function_call']
             ids = [c.get('call_id') for c in calls]
             if not all(isinstance(i,str) and i.strip() for i in ids) or len(set(ids))!=len(ids) or self.ids.intersection(ids):
