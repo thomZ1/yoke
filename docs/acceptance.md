@@ -1,5 +1,7 @@
 # Yoke 验收记录
 
+本文保留早期版本的结果。当前默认模型、独立登录和托管网页检索的实测见[ChatGPT 直连验收](native-acceptance.md)。
+
 对应[验收规格](02-harness-acceptance.md)。本轮使用 Python 3.12.3、OpenAI SDK 2.24.0 和 MCP SDK 1.26.0。测试在项目根目录运行，依赖已安装。完整套件耗时 49.396 秒，51 个测试中 50 个通过，1 个原生桌面测试跳过。真实 CLI 和 OpenAI SDK 已通过本机回环 HTTP 测试，运行时需要允许监听本机临时端口。
 
 ```sh

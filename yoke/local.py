@@ -99,6 +99,15 @@ def _workspace_target(
                 info = os.fstat(directory)
             else:
                 info = _regular_stat(directory, name)
+                # A workspace can be an ancestor of either credential store.
+                if info.st_nlink > 1 or name.casefold() == 'auth.json':
+                    for private in (Path.home()/'.config/yoke/chatgpt/auth.json',
+                                    Path(os.getenv('CODEX_HOME', Path.home()/'.codex'))/'auth.json'):
+                        try:
+                            if _identity(info) == _identity(private.stat()):
+                                raise ToolError('denied', 'Credential files are private.', terminal=True)
+                        except FileNotFoundError:
+                            pass
             yield directory, name, info
     except OSError as error:
         raise _workspace_error(error) from error
