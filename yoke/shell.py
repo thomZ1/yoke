@@ -9,7 +9,7 @@ from .tools import Tool, ToolError, schema
 
 def check_command(command):
     visible = command.replace("\n", "").replace("\t", "")
-    if not command.strip() or len(command)>4096 or not visible.isprintable():
+    if not command.strip() or len(command) > 4096 or not visible.isprintable():
         raise ToolError("invalid_args", "Expected a visible shell command of 1–4096 characters")
 
 
@@ -36,11 +36,16 @@ def shell_tool(root: Path, timeout=120):
         prepare(command)
         return await runner.run(root, command, timeout)
 
-    return Tool("shell",
+    return Tool(
+        "shell",
         "Run one offline command in the workspace, including edits and tests. Project .venv is on PATH. "
         "Use git status, git diff or git log --oneline as separate commands. "
         f"Inspect exit_code, stdout and stderr. Timeout {timeout}s.",
-        schema(command=str), "write", execute, prepare=prepare)
+        schema(command=str),
+        "write",
+        execute,
+        prepare=prepare,
+    )
 
 
 def development_tools(cfg, stack):
@@ -51,4 +56,12 @@ def development_tools(cfg, stack):
     if not shell:
         return []
     background = seconds(opts, "background_timeout", 1800)
-    return [shell, *runner.process_tools(root,stack,background)]
+    from .install import install_tool
+    from .network import network_tool
+
+    return [
+        shell,
+        network_tool(root, timeout, opts),
+        install_tool(root, timeout),
+        *runner.process_tools(root, stack, background),
+    ]

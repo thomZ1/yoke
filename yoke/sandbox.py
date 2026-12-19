@@ -22,7 +22,7 @@ _PROFILE = r"""
     (subpath "/opt/homebrew/bin") (subpath "/opt/homebrew/Cellar")
     (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/lib")
     (literal "/dev/random") (literal "/dev/urandom") (literal "/dev/zero")
-    (literal "/private/etc/localtime"))
+    (literal "/private/etc/localtime") (literal "/private/etc/ssl/openssl.cnf"))
 (allow file-read* file-write* (literal "/dev/null"))
 (allow file-read* file-write* file-map-executable
     (subpath (param "TEMP")))

@@ -33,9 +33,22 @@ yoke --standalone
 
 在要编辑的项目目录启动 `yoke`，或在本机模型服务运行时使用 `yoke --standalone`。用 `/status` 查看 Shell，`/tools shell` 看说明。Build + workspace 下可以提出“运行 python3 test_fee.py，根据失败信息修复 billing.py，再运行相同测试，不改测试文件”。请按实际项目替换文件名。
 
-每次执行前核对命令及目录。批准后可修改、覆盖和删除项目文件。命令经 Seatbelt 运行，禁止联网，限时 10 秒，终端显示退出码。项目 .venv 和 .git 受保护，依赖其中工具的命令会失败。需要只读时切换到 Plan，或通过 `/plugins shell` 关闭 Shell。文件工具和 MCP 仍有各自的权限。
+默认使用项目已有的 `.venv`，可执行 Python 和测试，普通命令无法写入虚拟环境。`git status --short`、`git diff`、`git log --oneline` 等精确匹配的查询自动运行，支持 linked worktree。普通命令不能写 Git 元数据。批准 Shell 命令可改删项目文件，按 Y 仅批准一次，A 在本会话复用完全相同的命令，Enter 拒绝。切换模式、权限或 Shell 插件会撤销授权并回收后台任务。
 
-[设计与限制](docs/09-shell-design.md) · [真机验收和复测方法](docs/10-shell-stories.md) · [独立测试记录](docs/shell-qa.md)
+前台默认 120 秒，后台默认 1800 秒。普通 Shell 离线。安装依赖请明确要求“用 pip_install 安装 colorama==0.4.6”。访问白名单里的单个地址请要求“用 shell_network 获取指定 URL，再用 `curl -fsS "$YOKE_URL"` 读取”。两者都需逐次审批。以下为可选配置，合并到 `~/.config/yoke/config.toml`，只填写可信域名和端口。
+
+```toml
+[shell]
+approval = "on-request"  # always 逐条询问，auto 额外放行固定测试和检查命令
+timeout = 120
+background_timeout = 1800
+allowed_domains = ["docs.python.org"]
+localhost_ports = [8000]
+```
+
+只读时切换到 Plan 或 read-only。`/plugins shell` 只关闭这组工具，文件工具和 MCP 有各自的权限。
+
+[设计与边界](docs/11-project-shell.md) · [验收和复测方法](docs/12-project-stories.md) · [独立测试记录](docs/project-qa.md)
 
 ### macOS 电脑控制
 
@@ -149,7 +162,7 @@ yoke chat --provider openai --workspace examples
 
 旧参数 `--provider responses` 仍可使用。此模式独立按 API 计费。
 
-chat 用 /exit 退出。run 仅执行一轮。工作区默认是当前目录。内置 read_file 仅访问工作区内非链接普通文件，私有登录和会话目录受保护，write_file 仅允许在已存在的 out/ 内独占创建文件。Shell 的写入范围见上文。写入、联网、截图与桌面操作需逐次确认。无交互终端或 --json 遇到审批时停止，未开放永久自动批准。日志在 ~/.local/state/yoke/events.jsonl，含调用 ID、参数摘要、状态，不保留完整对话。退出码 0 表示完成，2 配置问题，3 权限阻塞，4 执行或核验失败，5 预算耗尽，130 取消。
+chat 用 /exit 退出。run 仅执行一轮。工作区默认是当前目录。内置 read_file 仅访问工作区内非链接普通文件，私有登录和会话目录受保护，write_file 仅允许在已存在的 out/ 内独占创建文件。Shell 的写入范围见上文。除上述 Shell 策略外，写入、联网、截图与桌面操作需逐次确认。无交互终端或 --json 遇到审批时停止，未开放永久自动批准。日志在 ~/.local/state/yoke/events.jsonl，含调用 ID、参数摘要、状态，不保留完整对话。退出码 0 表示完成，2 配置问题，3 权限阻塞，4 执行或核验失败，5 预算耗尽，130 取消。
 
 ## 按需开启能力
 
@@ -160,7 +173,7 @@ timezone = "Asia/Shanghai"
 skill_roots = ["/ABS/yoke/examples/skills"]
 max_steps = 16
 max_calls = 24
-turn_seconds = 180
+turn_seconds = 1800
 tool_seconds = 15
 vision = true
 

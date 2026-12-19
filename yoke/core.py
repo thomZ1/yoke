@@ -63,6 +63,7 @@ class Session:
             rules += (
                 "For coding tasks use shell for workspace edits and tests. Keep commands short. "
                 "Check exit_code and diagnostics, fix failures and rerun before claiming success. "
+                "Use process_start and process_poll for long jobs, pip_install for pinned wheels and shell_network for approved GETs. "
                 "Respect sandbox denials. Never switch tools to bypass restrictions. "
             )
         if "web_search" in available:

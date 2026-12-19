@@ -203,7 +203,7 @@ def progress(s, width):
         elapsed = s.get("elapsed", 0)
         spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(elapsed * 10) % 10]
         step = f"第 {s['step']} 步  ·  " if s.get("step") and width >= 56 else ""
-        suffix = f"  {step}{elapsed:.1f}s   Esc 中断"
+        suffix = f"  {step}{duration_text(elapsed)}   Esc 中断"
         return row(
             width,
             ("accent", f"  {spin} "),

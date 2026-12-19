@@ -224,3 +224,12 @@ async def test_search_preserves_chinese_and_accepts_only_one_approved_query(back
     for _ in range(3):
         with pytest.raises(ToolError, match="matching search"):
             await model.lookup(query, 5)
+
+
+async def test_plan_quota_message(backend):
+    model, _, replies = backend
+    event = dict(type="error", code="subscription_sharing_usage_limit_exceeded")
+    replies.append(httpx.Response(200, text="data: " + json.dumps(event) + "\n\n"))
+    with pytest.raises(Stop) as caught:
+        await model([], [])
+    assert "订阅共享额度" in caught.value.reason and "--standalone" in caught.value.reason

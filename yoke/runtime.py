@@ -185,7 +185,6 @@ async def connect(stack, cfg, auth, status, prefs):
         from .codex import Codex
 
         codex = Codex()
-        cfg.setdefault("turn_seconds", 420)
         if web.get("provider") == "codex":
             if codex.search == "disabled":
                 raise ValueError("Codex web search is disabled")

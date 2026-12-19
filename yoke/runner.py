@@ -43,7 +43,7 @@ class Output:
 
 @asynccontextmanager
 async def _spawn(root, command, *, interactive=False, extra_env=None, scratch=None, **options):
-    with (nullcontext(scratch) if scratch else tempfile.TemporaryDirectory(prefix="yoke-")) as scratch:
+    with nullcontext(scratch) if scratch else tempfile.TemporaryDirectory(prefix="yoke-") as scratch:
         temp = Path(scratch).resolve()
         env = dict(
             PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
@@ -102,7 +102,14 @@ class Job:
 
 
 async def run(
-    root: Path, command: str, timeout: float = 120, *, proxy_port=None, install=False, extra_env=None, scratch=None
+    root: Path,
+    command: str,
+    timeout: float = 120,
+    *,
+    proxy_port=None,
+    install=False,
+    extra_env=None,
+    scratch=None,
 ):
     options = dict(proxy_port=proxy_port, install=install) if proxy_port is not None or install else {}
     async with _spawn(root, command, extra_env=extra_env, scratch=scratch, **options) as proc:
