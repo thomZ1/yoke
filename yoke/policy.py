@@ -1,0 +1,97 @@
+"""Per-session restrictions on the existing tool registry, independent of the terminal."""
+
+from .tools import ToolError
+
+
+def _plugin(tool):
+    if tool.source != "builtin":
+        return None
+    if tool.name in ("read_file", "write_file"):
+        return "files"
+    if tool.name == "load_skill":
+        return "skills"
+    if tool.name.startswith("web_"):
+        return "web"
+    if tool.name.startswith(("computer_", "desktop_")):
+        return "computer"
+    return None
+
+
+def _disabled(settings, key):
+    values = settings.get(key, [])
+    if not isinstance(values, list) or not all(isinstance(v, str) and v for v in values):
+        raise ValueError(f"terminal.{key} must be a list of names")
+    return set(values)
+
+
+class Policy:
+    """A switch can remove access, never override the underlying approval rules."""
+
+    def __init__(self, session):
+        self.session = session
+        settings = session.cfg.get("terminal", {})
+        if not isinstance(settings, dict):
+            raise ValueError("Expected [terminal] configuration")
+        self.set_mode(settings.get("mode", "build"))
+        self.set_sandbox(settings.get("sandbox", "workspace"))
+        self.disabled_plugins = _disabled(settings, "disabled_plugins")
+        self.disabled_mcp = _disabled(settings, "disabled_mcp")
+
+    def set_mode(self, value):
+        if value not in ("plan", "build"):
+            raise ValueError("Choose plan or build")
+        self.mode = value
+
+    def set_sandbox(self, value):
+        if value not in ("workspace", "read-only", "strict"):
+            raise ValueError("Choose workspace, read-only or strict")
+        self.sandbox = value
+
+    def plugins(self):
+        groups = {_plugin(t) for t in self.session.tools}
+        return {name: name not in self.disabled_plugins for name in sorted(groups - {None})}
+
+    def servers(self):
+        external = self.session.external
+        names = {s.name for s in getattr(external, "servers", ())}
+        names.update(t.source[4:] for t in external if t.source.startswith("mcp:"))
+        return {name: name not in self.disabled_mcp for name in sorted(names)}
+
+    def toggle_plugin(self, name):
+        if name not in self.plugins():
+            raise ValueError("Unknown plugin")
+        self.disabled_plugins.symmetric_difference_update({name})
+        return name not in self.disabled_plugins
+
+    def toggle_server(self, name):
+        if name not in self.servers():
+            raise ValueError("Unknown MCP server")
+        self.disabled_mcp.symmetric_difference_update({name})
+        return name not in self.disabled_mcp
+
+    def allows(self, tool):
+        if _plugin(tool) in self.disabled_plugins:
+            return False
+        if tool.source.startswith("mcp:") and tool.source[4:] in self.disabled_mcp:
+            return False
+        if self.sandbox == "strict":
+            return (
+                tool.source == "builtin"
+                and tool.effect == "read"
+                and tool.name in ("clock_now", "read_file", "load_skill")
+            )
+        if self.mode == "plan" or self.sandbox == "read-only":
+            return tool.effect == "read"
+        return tool.effect in ("read", "input", "write", "network", "screen")
+
+    def visible_tools(self):
+        return [t for t in (*self.session.tools, *self.session.external) if self.allows(t)]
+
+    def check(self, name, tool):
+        # A hidden name may still be in model history. Report denial, not a retryable typo.
+        if tool is None:
+            tool = next(
+                (t for t in (*self.session.tools, *self.session.external) if t.name == name), None
+            )
+        if tool is not None and not self.allows(tool):
+            raise ToolError("denied", "Blocked by tool policy")

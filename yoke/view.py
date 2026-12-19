@@ -1,0 +1,280 @@
+"""Pure, cell-sized terminal views. No terminal I/O or agent state changes here."""
+
+import re
+from itertools import chain
+
+from prompt_toolkit.styles import Style
+from prompt_toolkit.utils import get_cwidth as cells
+
+STYLE = Style.from_dict(
+    {
+        "": "bg:#101923 #d9e6ee",
+        "bar": "bg:#162534 #a5becf",
+        "title": "bg:#162534 #64ebcb bold",
+        "muted": "#90aabd",
+        "accent": "#64ebcb bold",
+        "blue": "#86bcff bold",
+        "warn": "#ffcd78 bold",
+        "danger": "#ff9397 bold",
+        "panel": "bg:#172737 #c9dbe7",
+        "choice": "bg:#21433f #a7e4d9",
+        "selected": "bg:#21433f #74ffdb bold",
+        "input": "bg:#1c3040 #f3faff",
+        "prompt": "bg:#1c3040 #72ebc8 bold",
+        "placeholder": "bg:#1c3040 #9ab2c4",
+        "build": "bg:#62dfbf #102725 bold",
+        "plan": "bg:#ffcd78 #302110 bold",
+    }
+)
+
+# Strip terminal escapes and directional overrides from model, tool and path text.
+_CONTROL = re.compile(
+    r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~])"
+    r"|[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]"
+)
+
+
+def clean(text):
+    return _CONTROL.sub("", str(text).replace("\t", "    "))
+
+
+def fit(text, width, *, tail=False):
+    """Clip to terminal cells, retaining the most specific part of a path."""
+    text = clean(text).replace("\n", " ")
+    if width <= 0 or cells(text) <= width:
+        return text if width > 0 else ""
+    used = 1
+    for i, char in enumerate(text[::-1] if tail else text):
+        used += cells(char)
+        if used > width:
+            return "…" + text[len(text) - i :] if tail else text[:i] + "…"
+    return text
+
+
+def wrap(text, width):
+    width = max(2, width)
+    for line in clean(text).split("\n"):
+        start = used = 0
+        for i, char in enumerate(line):
+            if used + cells(char) > width:
+                yield line[start:i]
+                start, used = i, 0
+            used += cells(char)
+        yield line[start:]
+
+
+def row(width, *parts, fill=""):
+    """Use at most width cells, padding colored strips through their right edge."""
+    line = []
+    for style, text in parts:
+        if width <= 0:
+            break
+        text = fit(text, width)
+        line.append(("class:" + style if style else "", text))
+        width -= cells(text)
+    if fill and width > 0:
+        line.append(("class:" + fill, " " * width))
+    return line
+
+
+def header(s, width):
+    right = f"  {s.get('tools', 0)} 工具   MCP {s.get('mcp', 0)}  " if width >= 48 else ""
+    if width >= 80 and s.get("session"):
+        right = f"  ◇ {fit(s['session'], 18)}" + right
+    logo = "  ◆ Yoke   "
+    path = fit(s.get("workspace", ""), width - cells(logo + right), tail=True)
+    space = " " * max(0, width - cells(logo + path + right))
+    return row(width, ("title", logo), ("bar", path + space + right), fill="bar")
+
+
+def welcome(s, width, height):
+    mark = [
+        "█   █  ▄███▄  █  ▄▀  ████",
+        "▀▄▄▄▀  █   █  █▄▀    █▄▄ ",
+        "  █    █   █  █▀▄    █   ",
+        "  █    ▀███▀  █  ▀▄  ████",
+    ]
+    title = f"{s.get('provider', '')}  /  {s.get('model', '')}"
+
+    def center(text, style):
+        text = fit(text, width)
+        return row(width, ("", " " * ((width - cells(text)) // 2)), (style, text))
+
+    lines = [center(part, "accent") for part in mark] if width >= 30 and height >= 8 else []
+    lines += [center(title, "muted")]
+    if height >= 11:
+        lines.append([])
+    if width >= 55 and height >= 5:
+        shortcuts = [
+            ("/model", "切换模型", "/plugins", "插件管理"),
+            ("/permissions", "权限沙箱", "/mcp", "连接管理"),
+            ("/context", "查看用量", "/settings", "偏好设置"),
+        ]
+        for a, hint, b, action in shortcuts:
+            lines.append(
+                row(
+                    width,
+                    ("", " " * ((width - 49) // 2)),
+                    ("blue", a.ljust(14)),
+                    ("", hint + "       "),
+                    ("blue", b.ljust(11)),
+                    ("", action),
+                )
+            )
+    elif height >= 4:
+        lines += [center("/model   /permissions   /mcp", "blue"), center("/plugins   /settings", "blue")]
+    top = max(0, (height - len(lines)) // 2)
+    return ([[]] * top + lines + [[]] * height)[:height]
+
+
+_KEYS = {
+    "user": ("blue", "你"),
+    "assistant": ("accent", "Yoke"),
+    "tool": ("muted", "↳"),
+    "ok": ("accent", "✓"),
+    "error": ("danger", "×"),
+    "info": ("blue", "·"),
+}
+
+
+def timeline(s, width, limit=None):
+    """Walk back from the newest event. Spinner ticks need only the visible tail."""
+    chunks = []
+    size = 0
+    for kind, text in reversed(s.get("history", [])):
+        chunk = []
+        style, label = _KEYS.get(kind, _KEYS["info"])
+        if kind in ("user", "assistant"):
+            chunk.extend([[], row(width, (style, "  " + label))])
+        prefix = "  " if kind in ("user", "assistant") else f"  {label} "
+        for piece in wrap(text, width - cells(prefix) - 1):
+            muted = "muted" if kind in ("tool", "ok", "info") else ""
+            chunk.append(row(width, (style, prefix), (muted, piece)))
+            prefix = " " * cells(prefix)
+        chunks.append(chunk)
+        size += len(chunk)
+        if limit is not None and size >= limit:
+            break
+    return list(chain.from_iterable(reversed(chunks)))
+
+
+def choices(s, width, height):
+    items = s.get("choices", [])
+    selected = min(max(0, s.get("selected", 0)), max(0, len(items) - 1))
+    count = min(8, max(1, height - 2), max(1, len(items)))
+    start = min(max(0, selected - count // 2), max(0, len(items) - count))
+    position = f"  {selected + 1}/{len(items)}" if items else ""
+    lines = [row(width, ("accent", "  " + str(s["menu"])), ("muted", position))]
+    if not items:
+        lines.append(row(width, ("muted", "    无匹配项"), fill="panel"))
+    name_width = min(width // 2, max((cells(clean(a)) for a, _ in items), default=0))
+    for i, (name, hint) in enumerate(items[start : start + count], start):
+        focused = i == selected
+        base = "choice" if focused else "panel"
+        title = fit(name, name_width)
+        lines.append(
+            row(
+                width,
+                ("selected" if focused else base, ("  › " if focused else "    ") + title),
+                (base, " " * (2 + name_width - cells(title)) + str(hint)),
+                fill=base,
+            )
+        )
+    return lines
+
+
+def scroll_limit(s, width, height):
+    if s.get("approval"):
+        return max(0, len(list(wrap(s["approval"], width - 6))) - max(1, height - 3))
+    return max(0, len(timeline(s, width)) - max(0, height - 2))
+
+
+def approval(s, width, height):
+    details = list(wrap(s["approval"], width - 6))
+    count = max(1, height - 3)
+    offset = min(max(0, s.get("scroll", 0)), max(0, len(details) - count))
+    nav = f"  PgUp/PgDn  {offset + 1}–{offset + count}/{len(details)}" if len(details) > count else ""
+    title = row(width, ("warn", "  ◆ 请求权限"), ("muted", nav))
+    return [title] + [
+        row(width, ("warn", "  │ "), ("panel", piece), fill="panel")
+        for piece in details[offset : offset + count]
+    ]
+
+
+def progress(s, width):
+    if s.get("approval"):
+        return row(width, ("warn", "  Y 仅本次    N / Enter / Esc 拒绝"))
+    if s.get("menu"):
+        return row(width, ("muted", "  ↑↓ 选择   Enter 执行   Tab 补全   Esc 返回"))
+    if s.get("busy"):
+        elapsed = s.get("elapsed", 0)
+        spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(elapsed * 10) % 10]
+        step = f"第 {s['step']} 步  ·  " if s.get("step") and width >= 56 else ""
+        suffix = f"  {step}{elapsed:.1f}s   Esc 中断"
+        return row(
+            width,
+            ("accent", f"  {spin} "),
+            ("", fit(s.get("activity") or "处理中", max(8, width - cells(suffix) - 5))),
+            ("muted", suffix),
+        )
+    if s.get("scroll", 0):
+        return row(width, ("blue", "  ↑ 正在回看"), ("muted", "    PgDn 返回最新记录"))
+    return row(
+        width,
+        ("accent", "  ● "),
+        ("", s.get("activity") or "就绪"),
+        ("muted", "    Ctrl+P 命令面板    PgUp 回看" if width >= 56 else "   Ctrl+P 命令"),
+    )
+
+
+def render(state, width, height):
+    """Fixed-height body. Editor and footer are independent prompt_toolkit windows."""
+    if width < 1 or height < 1:
+        return []
+    panel = []
+    if state.get("approval"):
+        panel = approval(state, width, height)
+    elif state.get("menu"):
+        panel = choices(state, width, height)
+    room = max(0, height - 2 - len(panel))
+    if state.get("history"):
+        wanted = 0 if panel else max(0, state.get("scroll", 0))
+        rows = timeline(state, width, room + wanted)
+        offset = min(wanted, max(0, len(rows) - room))
+        end = len(rows) - offset
+        body = rows[max(0, end - room) : end]
+        body.extend([[]] * (room - len(body)))
+    elif panel or state.get("busy"):
+        body = [[]] * room
+    else:
+        body = welcome(state, width, room)
+    lines = [header(state, width), *body, *panel, progress(state, width)][-height:]
+    return list(chain.from_iterable(line + [("", "\n")] for line in lines))[:-1]
+
+
+def footer(state, width):
+    mode = state.get("mode", "build")
+    badge = f" {mode.title()} "
+    model = state.get("model") or state.get("provider", "")
+    sandbox = state.get("sandbox", "workspace")
+    percent = int(100 * state.get("tokens", 0) / max(1, state.get("window", 1)))
+    budget = f"  {percent}%"
+    if width >= 78:
+        budget = f"  上下文 {percent}%"
+    if state.get("approval"):
+        keys = "   默认拒绝  "
+    elif state.get("menu"):
+        keys = "   Esc 返回  "
+    elif state.get("busy"):
+        keys = "   Esc 中断  "
+    else:
+        keys = "   Tab 切模式   / 命令  " if width >= 64 else "  Tab  / "
+    model = fit(model, max(0, width - cells(badge + sandbox + budget + keys) - 5))
+    gap = " " * max(0, width - cells(badge + model + sandbox + budget + keys) - 4)
+    return row(
+        width,
+        ("plan" if mode == "plan" else "build", badge),
+        ("", "  " + model),
+        ("muted", "  " + sandbox + gap + budget),
+        ("blue", keys),
+    )

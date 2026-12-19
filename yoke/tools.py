@@ -76,6 +76,9 @@ def output(cid, data):
 async def authorize(session, tool, call, skip, meta):
     """Validate first. A changed target after confirmation invalidates the approval."""
     name = call["name"]
+    policy = getattr(session, "policy", None)
+    if policy:
+        policy.check(name, tool)
     if not tool:
         raise ToolError("unknown_tool", "Use a declared tool")
     try:
@@ -101,6 +104,8 @@ async def authorize(session, tool, call, skip, meta):
         session.emit("approval", allowed=allowed, **meta)
         if not allowed:
             raise ToolError("denied", "Permission required or refused")
+        if policy:
+            policy.check(name, tool)
         if tool.prepare and tool.prepare(**args) != resource:
             raise ToolError("denied", "Target changed")
     return args

@@ -21,12 +21,14 @@ openai==3.74.1
 packaging==26.4
 pillow==13.0.0
 pluggy==1.7.0
+prompt_toolkit==3.0.53
 pycparser==3.12
 pydantic==2.14.4
 pydantic-settings==2.16.4
 pydantic_core==2.50.5
 Pygments==2.21.0
 PyJWT==2.15.1
+pyte==0.8.2
 pytest==9.2.0
 pytest-asyncio==1.5.0
 python-dotenv==1.2.4
@@ -41,3 +43,4 @@ truststore==0.10.5
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 uvicorn==0.58.0
+wcwidth==0.9.6

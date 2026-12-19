@@ -1,0 +1,32 @@
+# 终端权限如何生效
+
+在输入区按 Tab 切换 Build / Plan，用 `/permissions` 选择工具沙箱。两者叠加生效。只想查资料时可先选 Plan。若希望切回 Build 后仍不能写，请另选 read-only。用 `/tools` 检查当前模型可见的工具。
+
+| 模式和沙箱 | 可用范围 |
+| --- | --- |
+| Build + workspace | 工作区读文件、读取本地 Skill 和时钟、已授权的只读 MCP。新建文件仅限工作区已有 out/ 目录。写入、网页检索、电脑观察和输入、MCP 的 ask 调用均逐次确认。 |
+| Plan + workspace | 提示模型检查资料、分析并给出计划，只暴露只读工具。包括明确列入 read_only 的 MCP。 |
+| 任何模式 + read-only | 仅只读工具。内置 web_search 和 web_fetch 属于联网操作，不会暴露。 |
+| 任何模式 + strict | 只允许内置的 read_file、clock_now 和 load_skill。后者可读取已配置且受信任的本地 Skill 根目录。MCP 调用全部停用。 |
+
+## 预设与开关
+
+在受信任的用户配置或显式 `--config` 指定的文件中，可以预设启动限制。例子中的 inventory 指已配置的 MCP 服务名称。
+
+```toml
+[terminal]
+mode = "plan"
+sandbox = "read-only"
+disabled_plugins = ["web", "computer"]
+disabled_mcp = ["inventory"]
+```
+
+- `/plugins` 控制已有的 files、skills、web、computer 工具组。实际列出哪些组选项取决于当前已注册工具。files 控制工作区文件读写。skills 关闭后，新请求不再附带索引，也不能通过 load_skill 或显式 --skill 注入正文。历史中的旧内容仍然保留。
+- `/mcp` 控制已连接服务的工具可见性。开启某组或服务还须满足模式、沙箱及原配置的权限。未分类工具始终拒绝。用户标为 read_only 的远端 MCP 仍可能产生网络流量，请仅授予可信服务。
+- 终端限制作用于 Yoke 的工具分发。模型推理、会话存档、审计日志、MCP 进程启动及目录协商有各自的生命周期。即使选择 strict，也不提供操作系统级隔离或断网。若需阻止服务启动，在 `[mcp.服务名]` 配置 `enabled = false` 并重新启动，或移除对应导入。需要操作系统隔离时请另用容器等受限环境。
+
+## 代码与验收
+
+[策略](../yoke/policy.py)负责组合限制。[会话](../yoke/core.py)每次请求前过滤目录，[工具授权](../yoke/tools.py)在执行前和异步审批返回后再次检查策略。历史中的旧调用名称不能绕过当前设置。
+
+执行 `python -m pytest -q tests/test_policy.py`。测试检查模型看到的实际工具定义、模拟过期调用、审批期间权限变化、真实临时工作区中写入或拒绝后的文件状态，以及切换回 Build 后仍需遵守沙箱的行为。
