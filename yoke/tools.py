@@ -161,6 +161,8 @@ async def dispatch(session, call, table, skip):
         if code == "missing_key":
             raise Stop(2, code)
         if code == "denied":
+            if started and name.startswith("computer_ax_") and tool.source == "builtin":
+                raise Stop(3, f"{code} · {error} · yoke doctor")
             raise Stop(3, code)
         if uncertain:
             session.uncertain.add(cid)

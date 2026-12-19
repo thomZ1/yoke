@@ -120,15 +120,21 @@ def _skills(cfg, options, path, source, plugins):
 
 def _computer(cfg, plugins, sources):
     """The bundled CUA bridge requires a live host turn. Use independent local adapters."""
-    if _CUA not in plugins or "computer" in cfg or "cua_repl" in sources or "cua_repl" in cfg["mcp"]:
+    if _CUA in plugins:
+        cfg["_host_computer"] = True
+    local_devices(cfg, browser="browser@openai-bundled" in plugins and "browser" not in sources)
+
+
+def local_devices(cfg, *, browser=False):
+    """Native tools work without any host plugin, login or private browser channel."""
+    if cfg.get("profile") == "pad":
         return
-    cfg["_host_computer"] = True
-    if sys.platform == "darwin":
+    if sys.platform == "darwin" and "computer" not in cfg:
         from importlib.util import find_spec
 
         if all(find_spec(m) for m in ("Quartz", "AppKit", "PIL")):
             cfg["computer"] = dict(enabled=True, app="TextEdit", local_apps=True)
-    if "browser" in sources or "browser" in cfg["mcp"] or "browser@openai-bundled" not in plugins:
+    if not cfg.get("browser", {}).get("enabled", browser) or "browser" in cfg.get("mcp", {}):
         return
     # Only use an adapter installed into Yoke's own environment, never a project npm binary.
     script = Path(sys.prefix).resolve() / "browser/node_modules/@playwright/mcp/cli.js"
@@ -138,7 +144,7 @@ def _computer(cfg, plugins, sources):
     if Path(node).resolve().is_relative_to(Path.cwd()):
         return
     tools = ["browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_close"]
-    cfg["mcp"]["browser"] = dict(
+    cfg.setdefault("mcp", {})["browser"] = dict(
         command=node,
         args=[str(script), "--headless", "--isolated", "--browser", "chrome"],
         cwd=str(script.parent),

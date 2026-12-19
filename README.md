@@ -17,6 +17,24 @@ yoke skills list
 
 当前机器的依赖版本保存在 [requirements.lock](requirements.lock)。复现时可以先运行 `python -m pip install -r requirements.lock`，再运行 `python -m pip install --no-deps -e .`。构建时使用的 setuptools 版本见 [build-constraints.txt](build-constraints.txt)。
 
+### 不使用订阅
+
+已有支持函数调用的本机 Chat Completions 服务时，可直接运行下列命令。默认访问 `http://127.0.0.1:8080/v1` 的 `default_model`，用 `--model` 指定其他模型名。
+
+```sh
+yoke doctor --standalone
+yoke models --standalone
+yoke --standalone
+```
+
+也可在用户 TOML 顶层写入 `standalone = true`，以后直接运行 `yoke`。独立模式不自动发现 Codex 的工具或读取订阅凭据，保留 Yoke 自己的技能、MCP 和电脑工具。独立不等于离线，远程 API、搜索和 MCP 仍可能联网。详见[本地模型与服务配置](docs/providers.md)。
+
+### macOS 电脑控制
+
+安装 `python -m pip install -e '.[macos]'` 后，在实际使用的终端执行 `yoke doctor`。需要时执行 `yoke doctor --request-ax`。进入工作台，在 Build + workspace 下用 `/status` 查看权限。试着要求“观察计算器，只在读数为 0 时按一次 7，重新观察并报告结果”。逐次核对并批准请求。结构化控制支持系统计算器和未命名的文本编辑窗口，不需要录屏。另可运行 `yoke chat --desktop pad` 试用自有原生草稿窗口。
+
+[控制范围与授权](docs/macos.md) · [技术设计](docs/07-macos-design.md) · [实测记录](docs/08-macos-stories.md)
+
 ### 终端工作台
 
 ```sh
@@ -29,7 +47,7 @@ yoke chat --plain      # 保留行式输入
 
 Plan 与 Build 在 workspace 下均支持审批联网，确认搜索词和打开的页面后分别按 Y。read-only 和 strict 继续隐藏联网工具。电脑操作需切至 Build。终端使用原生背景，无需调整系统主题。
 
-首次使用默认模型先运行 `yoke login`。全屏工作台显示当前工作区、模型、模式、工具和上下文用量。执行时显示当前步骤、工具名、审批、耗时及结果。输入 `/` 或按 Ctrl+P 打开命令面板。↑↓ 选择，Enter 执行。Tab 在正文切换 Build / Plan，在菜单补全。Esc 关闭面板或中断当前任务。写入等审批只接受 Y 单次授权。Ctrl+D 或 /exit 退出。
+首次使用 ChatGPT 套餐先运行 `yoke login`。全屏工作台显示当前工作区、模型、模式、工具和上下文用量。执行时显示当前步骤、工具名、审批、耗时及结果。输入 `/` 或按 Ctrl+P 打开命令面板。↑↓ 选择，Enter 执行。Tab 在正文切换 Build / Plan，在菜单补全。Esc 关闭面板或中断当前任务。写入等审批只接受 Y 单次授权。Ctrl+D 或 /exit 退出。
 
 - `/model` 切换模型，`/permissions` 选择工具级沙箱，`/plugins` 管理内置工具组，`/mcp` 切换已连接服务的工具可见性。权限范围详见[工具限制](docs/terminal-policy.md)，不提供进程级隔离。
 - `/settings` 调整详情和自动压缩。`/settings save` 为当前工作区和配置文件保存终端偏好。模型路由保留在 TOML 中配置。

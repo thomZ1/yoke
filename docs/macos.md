@@ -1,32 +1,47 @@
-# macOS 单窗口操作
+# macOS 独立控制
 
-直接启动时，若用户启用了 Codex 统一电脑控制插件、已安装 macOS 可选依赖且没有手工覆盖，Yoke 提供本机适配器。可检查和后台启动系统 Calculator 或 TextEdit，操作前单独批准。程序只核对固定应用路径和运行状态，不读取窗口内容。`/status` 列出后端，`/plugins computer` 切换电脑工具和自动适配的浏览器。宿主专用授权无法迁移。
+Yoke 直接使用 macOS 原生接口。模型可以来自独立的兼容端点，结构化观察不需要视觉模型和宿主桌面插件。若使用订阅或网络模型，批准读取的内容会发送给当前模型。请用可丢弃的测试窗口，勿打开含私密信息的文档。命名会话还可能将截图和读数写入本地存档。
 
-截图与输入只支持 macOS 自带的 TextEdit，中文系统通常显示为“文本编辑”。需要系统屏幕录制及辅助功能权限。请只在可丢弃的空白文档中测试，关闭其他 TextEdit 窗口或标签页。Windows、Linux 和其他应用不在适用范围内。
+## 启用与诊断
 
-## 手工启用单窗口控制
+在 Yoke 虚拟环境安装 `python -m pip install -e '.[macos]'`。在 `yoke doctor` 和终端 `/status` 查看实际可用条件。用 `/tools` 查看模型此刻可见的工具。Build + workspace 下可逐次审批操作，Plan、read-only、strict 或关闭 computer 插件会挡住电脑工具。工具已列出仅代表适配器已注册。
 
-在虚拟环境执行 `python -m pip install -e '.[macos]'`，选用支持图像输入的直连模型。将以下表合并至 `~/.config/yoke/config.toml`。
-
-```toml
-[computer]
-enabled = true
-app = "TextEdit"
-```
-
-在 macOS“系统设置 → 隐私与安全性”中确认运行终端及相关程序的屏幕录制和辅助功能权限。适配器只做授权预检。运行 `yoke tools list` 可检查四个工具是否已注册。注册成功不保证系统权限或模型视觉输入可用。
-
-## 手动验收
-
-在 `yoke chat` 中要求观察空白文档、输入一个临时短语、再次观察核对，明确要求不保存。每次确认前检查窗口、动作和参数。第一次拒绝观察时应无截图，拒绝输入时文档应无变化。重新请求后，确认观察和输入，查看真实应用中的文字，最后再次批准观察，核对模型看到的文字。若输入前手动改变文本或窗口大小，旧帧应触发 `stale_frame`，需要重新观察。请手动关闭测试文档并丢弃更改。
-
-| 工具 | 实际行为 |
+| 条件 | 用途 |
 | --- | --- |
-| `computer_observe` | 核对应用 bundle ID、系统安装路径和一个可见普通窗口，按窗口 ID 截取图像，缩小后发送给模型。图像可能包含隐私，启用命名会话还会将图像写入本地存档。 |
-| `computer_click` | 按截图像素坐标点击，左上角为原点。 |
-| `computer_type` | 向当前焦点输入 1 至 200 个可打印字符。 |
-| `computer_key` | 仅允许 Tab 和上下左右方向键。 |
+| ax_backend | 可导入 PyObjC ApplicationServices。 |
+| accessibility | 当前运行进程具有辅助功能信任，用于读取控件和发送 AX 动作。 |
+| screen_capture | 允许截取 TextEdit 窗口画面。 |
+| post_event | 允许向已核对的 TextEdit 进程投递按键和鼠标事件。 |
 
-后三项在明确批准后，均会在本机复查窗口图像、坐标、进程及 90 秒的有效期。一次观察最多提交一个动作，提交后需再次观察确认。光标闪烁也可能导致校验失败。事件按进程发送，未使用全局键鼠事件或剪贴板。图像核对与实际投递之间并非原子操作，不能防止同一应用瞬间切换焦点。应用可能忽略后台事件，提交成功不保证内容改变。未提供滚动、快捷键、任意脚本或其他应用控制。
+普通预检不触发系统授权。只在需要时，从运行 Yoke 的同一个终端执行 `yoke doctor --request-ax` 发起系统提示。CLI 通常不对应独立的 Yoke.app，不需要寻找项目文件授权。在这台 macOS 27.2.1 上进入“系统设置 → 隐私与安全性 → 设备控制和数据访问”，允许实际启动 Yoke 的应用，例如“终端”。按提示重开该应用，再运行 `yoke doctor`，检查 accessibility 是否为 true。AX 控件操作不要求打开“录屏与系统录音”。[Apple 的权限变更说明](https://developer.apple.com/news/?id=oqng0zjk)和[中文名称对照](https://learn.microsoft.com/zh-cn/purview/endpoint-dlp-macos-27-changes)可供核对。
 
-[代码](../yoke/macos.py)使用 [PyObjC Quartz](https://pyobjc.readthedocs.io/en/latest/apinotes/Quartz.html) 以及 macOS 的按窗口截图命令。[专项测试](../tests/test_macos.py)使用合成图像和窗口，核对进程、坐标、审批拒绝、目标变化及帧过期。未在真实桌面执行或验证。
+不同启动环境的结果可能不同。工具不会复制宿主的会话授权，也不会自动切换到全屏截图。
+
+## 结构化路径
+
+[macos.py](../yoke/macos.py) 只检查系统路径下的 Calculator 与 TextEdit，校验 bundle ID 和可见窗口数量。`computer_app_status` 查看是否运行，`computer_open_app` 通过固定应用路径在后台启动并检查进程。这两项操作不读取窗口内容。
+
+[ax.py](../yoke/ax.py) 使用 [Apple Accessibility](https://developer.apple.com/documentation/applicationservices/1462085-axuielementcopyattributevalue) 读取标准窗口及受限控件。扫描最多 240 个节点，嵌套深度到 12 层，最多输出 40 个控件。跳过标为安全输入的控件、未知容器、菜单和工具栏。窗口不唯一、有对话框、控件不可识别或未授权时停止。不支持跨任意应用执行脚本、快捷键或保存文件。
+
+| 工具 | 可批准的范围 |
+| --- | --- |
+| computer_ax_read | 只返回当前读数或未命名文本区前 200 字符。不会提供控件引用，并清除上一帧。适合只需要读数的任务。 |
+| computer_ax_observe | 检查 Calculator 的可识别数字、运算键与数字读数，或 TextEdit 未命名文档中唯一文本区的前 200 字符。返回临时 frame_id 和控件 ref。 |
+| computer_ax_press | 仅对本帧标记为 press 的 Calculator 键执行 AXPress。 |
+| computer_ax_fill | 仅在空白、可写、未命名的 TextEdit 文本区内设置 1 至 200 个可打印字符。遇到已有内容、文件路径或无法判断文档属性时拒绝。 |
+
+观察与动作分别审批。动作引用 90 秒内有效，只能提交一次。提交前重取快照，比对进程、窗口、位置、控件引用与可见读数，变化则要求重新观察。提交后重新批准观察并核对结果。系统没有提供将快照校验与操作合并为原子步骤的机制。收到未知结果时请先检查实际内容，勿盲目重试。
+
+## 独立原生草稿窗口
+
+`yoke chat --desktop pad` 只注册原生测试窗口的桌面动作，可加 `--standalone`。批准首次观察后才启动 AppKit 子进程。请让 Yoke 聚焦 field、输入测试短语、保存一次、重开并观察，再检查审批框显示的 `~/.local/state/yoke/drafts/` 下的新文件。只允许新建，重开时检查文件身份。窗口自身渲染的 PNG 不包含其他应用。默认工具仅发送结构化数据，显式视觉验收会取该窗口的图像。
+
+## 可选视觉路径
+
+当已启用带图像输入的路由时，可用 `computer_observe` 按 ID 截取单个 TextEdit 窗口。截图可能包含文档内容、窗口标题和控件。单帧允许一次 `computer_click`、`computer_type` 或 `computer_key`，操作前复查窗口和像素。坐标以图像左上角为原点。文本限 200 个可打印字符，按键只开放 Tab 与方向键。光标闪烁会导致校验失败。系统可能忽略后台事件，结果仍需重新观察。此路径按窗口检查，无法保证输入焦点一定落在文档正文，请只在空白测试窗口使用。
+
+## 验收
+
+- 系统计算器只保留一个已清零的普通窗口，关闭历史面板。向 Yoke 发送“仅用 AX 观察计算器，确认读数为 0 才按一次 7，重新观察后报出屏幕读数”。依次核对观察、按键和回读审批。另有显式测试 `YOKE_AX_TEST=1 python -m pytest -q tests/test_ax.py -k live`，它会直接调用驱动并尝试按一次数字 7，仅在愿意修改当前计算器读数时执行。
+- TextEdit 只保留一个全新空白文档。让 Yoke 用 AX 填入临时短语并回读，禁止保存。拒绝操作时应无输入。审批时主动移动窗口，旧引用应无法执行。观察到已有文本后再次要求填入，旧文本不可覆盖。
+- 常规测试 `python -m pytest -q tests/test_ax.py tests/test_macos.py` 使用合成窗口和控件验证安全边界。实测记录见[验收故事](08-macos-stories.md)。无权限时，能验证拒绝路径以及自有测试窗口的行为，不能据此认定跨应用写入已通过。

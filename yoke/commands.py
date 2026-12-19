@@ -36,14 +36,13 @@ PERMISSIONS = {
 LABELS = {"web": "网页检索", "files": "工作区文件", "computer": "电脑控制", "skills": "技能加载"}
 
 
-def models(session):
-    cfg = session.cfg if session else {}
+def models(cfg):
     active = cfg.get("provider")
     rows = [(f"chatgpt {name}", "ChatGPT 套餐") for name in cfg.get("_catalog", [])]
-    if not rows:
+    if not rows and not cfg.get("standalone"):
         rows.append(("chatgpt", "使用已登录账号的模型偏好"))
     for name in dict.fromkeys(["deepseek", "openai", *cfg.get("providers", {}), "codex"]):
-        if name == "chatgpt":
+        if name == "chatgpt" or (cfg.get("standalone") and name == "codex"):
             continue
         opts = cfg.get("providers", {}).get(name, {})
         names = opts.get("models", [])
@@ -54,14 +53,45 @@ def models(session):
         if name == active and cfg.get("model"):
             names = [cfg["model"], *names]
         for slug in dict.fromkeys(names or [""]):
-            rows.append((f"{name} {slug}".strip(), "CLI 兼容" if name == "codex" else "API Key"))
+            label = "CLI 兼容" if name == "codex" else "API Key"
+            if (
+                opts.get("base_url")
+                and not opts.get("api_key_env")
+                and name not in ("openai", "deepseek")
+            ):
+                label = "本地服务"
+            rows.append((f"{name} {slug}".strip(), label))
     return [(key, "当前" if key == f"{active} {cfg.get('model')}" else note) for key, note in rows]
+
+
+def computer_status(cfg, visible):
+    from .ax import capabilities
+
+    backends = []
+    if "computer_app_status" in visible:
+        backends.append("macOS 应用")
+    if "computer_pad_observe" in visible:
+        backends.append("原生 DraftPad")
+    if "mcp__browser__browser_navigate" in visible:
+        backends.append("隔离 Chrome" if cfg.get("_local_browser") else "浏览器 MCP")
+    info = "\n电脑控制 · " + (" / ".join(backends) or "当前不可用")
+    if cfg.get("computer", {}).get("enabled") or cfg.get("profile") == "pad":
+        caps = capabilities()
+        labels = {"accessibility": "设备控制 AX", "screen_capture": "屏幕录制", "post_event": "模拟输入"}
+        info += "\n" + " · ".join(
+            label + (" 已授权" if caps[key] else " 未授权") for key, label in labels.items()
+        )
+    if cfg.get("standalone"):
+        info += "\n独立模式 · 不使用 Codex 或订阅"
+    return info
 
 
 def panel(ui, name):
     s = ui.session
     if name == "model":
-        return "模型  ·  切换后新建对话", models(s)
+        from .runtime import route_config
+
+        return "模型  ·  切换后新建对话", models(s.cfg if s else route_config(ui.args))
     policy = s.policy
     if name in ("permissions", "mode"):
         values = PERMISSIONS if name == "permissions" else MODES
@@ -196,16 +226,7 @@ async def execute(ui, text):
         cfg = s.cfg
         visible = {t.name for t in policy.visible_tools()}
         search = "逐次确认" if "web_search" in visible else "不可用"
-        computer = ""
-        if cfg.get("_host_computer"):
-            backends = []
-            if "computer_app_status" in visible:
-                backends.append("macOS 应用与文本编辑")
-            if "mcp__browser__browser_navigate" in visible:
-                backends.append("隔离 Chrome")
-            computer = (
-                "\n电脑控制 · " + (" / ".join(backends) or "当前不可用") + " · 宿主专用连接无法继承"
-            )
+        computer = computer_status(cfg, visible)
         ui.note(
             f"{cfg['provider']} · {cfg['model']} · {cfg.get('session') or '临时会话'}\n"
             f"{cfg['workspace']}\n{policy.mode} · {policy.sandbox} · 工具级限制，MCP 进程独立运行\n"
