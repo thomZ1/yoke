@@ -34,4 +34,4 @@ disabled_mcp = ["inventory"]
 
 ## Shell 与其他工具
 
-`/plugins shell` 和 `/plugins files` 各自控制工具入口，关闭其中之一不会限制另一组。若要禁写请选 read-only 或 strict。启动目录为用户主目录或其祖先、非 macOS 或缺少可执行的 sandbox-exec 时不注册 Shell。`doctor` 展示后端可发现性，`/status` 展示当前可用性。工具调用完成和命令执行成功分开记录，查看 tool.end 的 exit_code 判断命令结果。详见[沙箱设计](09-shell-design.md)。
+`/plugins shell` 和 `/plugins files` 各自控制工具入口，关闭其中之一不会限制另一组。若要禁写请选 read-only 或 strict。启动目录为用户主目录或其祖先、非 macOS 或缺少可执行的 sandbox-exec 时不注册 Shell。`doctor` 展示后端可发现性，`/status` 展示当前可用性。工具调用完成和命令执行成功分开记录，查看 tool.end 的 exit_code 判断命令结果。默认自动执行固定 Git 查询，按 A 可批准当前会话的同一普通命令。联网和安装需单独审批。详见[沙箱设计](11-project-shell.md)。

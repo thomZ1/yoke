@@ -63,6 +63,7 @@ class Session:
             rules += (
                 "For coding tasks use shell for workspace edits and tests. Keep commands short. "
                 "Check exit_code and diagnostics, fix failures and rerun before claiming success. "
+                "Use process_start and process_poll for long jobs, pip_install for pinned wheels and shell_network for approved GETs. "
                 "Respect sandbox denials. Never switch tools to bypass restrictions. "
             )
         if "web_search" in available:
@@ -98,7 +99,7 @@ class Session:
         self.pending, self.uncertain = {}, set()
         self.emit("turn.start")
         try:
-            async with asyncio.timeout(self.cfg.get("turn_seconds", 180)):
+            async with asyncio.timeout(self.cfg.get("turn_seconds", 1800)):
                 answer = await self.loop(text)
             code = 0
         except Stop as stop:
@@ -177,7 +178,7 @@ class Session:
         return clock
 
     def check_time(self, start):
-        if self.tick() - start >= self.cfg.get("turn_seconds", 180):
+        if self.tick() - start >= self.cfg.get("turn_seconds", 1800):
             raise Stop(5, "deadline")
 
     async def catalog(self):

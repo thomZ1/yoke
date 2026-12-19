@@ -195,14 +195,15 @@ def approval(s, width, height):
 
 def progress(s, width):
     if s.get("approval"):
-        return row(width, ("warn", "  Y 仅本次    N / Enter / Esc 拒绝"))
+        extra = "    A 本会话相同命令" if s.get("reusable") else ""
+        return row(width, ("warn", "  Y 仅本次" + extra + "    N / Enter / Esc 拒绝"))
     if s.get("menu"):
         return row(width, ("muted", "  ↑↓ 选择   Enter 执行   Tab 补全   Esc 返回"))
     if s.get("busy"):
         elapsed = s.get("elapsed", 0)
         spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(elapsed * 10) % 10]
         step = f"第 {s['step']} 步  ·  " if s.get("step") and width >= 56 else ""
-        suffix = f"  {step}{elapsed:.1f}s   Esc 中断"
+        suffix = f"  {step}{duration_text(elapsed)}   Esc 中断"
         return row(
             width,
             ("accent", f"  {spin} "),
@@ -270,3 +271,13 @@ def footer(state, width):
         ("muted", "  " + sandbox + gap + budget),
         ("key", keys),
     )
+
+
+def duration_text(seconds):
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    minutes, seconds = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {minutes:02d}m {seconds:02d}s"
+    return f"{minutes}m {seconds:02d}s"

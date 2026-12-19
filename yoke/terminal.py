@@ -147,7 +147,7 @@ class Terminal:
             elif row["answer"] != "denied":
                 self.warn(row["answer"])
             self.progress(
-                f"{STATUS.get(row['status'], row['status'])} · {row['step']} 步 · {time.monotonic() - self.started:.1f}s"
+                f"{STATUS.get(row['status'], row['status'])} · {row['step']} 步 · {view.duration_text(time.monotonic() - self.started)}"
             )
 
     async def approve(self, tool, args, target):
@@ -159,13 +159,18 @@ class Terminal:
             if target is not None:
                 info += "\n目标  " + dump(target)
             info += "\n参数  " + dump(args)
-        self.state.update(approval=info, scroll=0)
+        reusable = (
+            tool.name == "shell"
+            and tool.source == "builtin"
+            and self.session.policy.approval != "always"
+        )
+        self.state.update(approval=info, scroll=0, reusable=reusable)
         self.progress("等待批准")
         try:
             return await self.decision
         finally:
             self.decision = None
-            self.state.update(approval="", scroll=0)
+            self.state.update(approval="", scroll=0, reusable=False)
             self.app.invalidate()
 
     async def switch(self, args):
@@ -266,6 +271,12 @@ class Terminal:
     def keys(self):
         keys = KeyBindings()
         buffer = self.editor.buffer
+
+        @keys.add("a", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
+        @keys.add("A", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
+        def remember(event):
+            if not self.decision.done():
+                self.decision.set_result("session")
 
         @keys.add("y", filter=Condition(lambda: bool(self.decision)))
         @keys.add("Y", filter=Condition(lambda: bool(self.decision)))

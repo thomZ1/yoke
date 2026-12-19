@@ -45,6 +45,12 @@ async def completed(response, progress=None):
         if kind in ("response.failed", "response.incomplete", "error"):
             check_overflow(event.get("response", {}).get("error"))
             check_overflow(event.get("error", event))
+            error = event.get("response", {}).get("error") or event.get("error") or event
+            if (
+                isinstance(error, dict)
+                and error.get("code") == "subscription_sharing_usage_limit_exceeded"
+            ):
+                raise Stop(4, "订阅共享额度已用尽，可切换模型服务或使用 yoke --standalone")
             raise Stop(4, "chatgpt_" + kind)
         if kind == "response.output_item.done":
             index = event.get("output_index", len(finished))

@@ -109,12 +109,11 @@ async def prompt(message):
 
 async def build(cfg, stack, skills, warning=warn):
     from .mcp_bridge import mcp_tools
-    from .shell import shell_tool
+    from .shell import development_tools
     from .web import web_tools
 
     tools = local_tools(cfg["workspace"], skills)
-    if shell := shell_tool(cfg["workspace"]):
-        tools.append(shell)
+    tools.extend(development_tools(cfg, stack))
     if cfg.get("web"):
         tools.extend(web_tools(cfg["web"]))
     profile = cfg.get("profile")

@@ -29,7 +29,7 @@ ALIASES = {
 }
 MODES = {"build": "执行任务 · 受工具沙箱限制", "plan": "只读分析 · 工作区下联网逐次确认"}
 PERMISSIONS = {
-    "workspace": "工作区 · 写入、联网和操作需逐次确认",
+    "workspace": "工作区 · Shell 按策略审批，联网逐次确认",
     "read-only": "只读 · 包括已授权只读的 MCP 工具",
     "strict": "本地只读 · 仅文件、时间与技能",
 }
@@ -183,6 +183,11 @@ async def execute(ui, text):
         await ui.switch(updated)
         return
     policy = s.policy
+    if name in ("mode", "permissions") or (name == "plugins" and value == "shell"):
+        from .runner import stop_all
+
+        policy.grants.clear()
+        await stop_all(s.tools)
     if name == "tools":
         tool = (await s.catalog()).get(value)
         if not tool:
@@ -233,7 +238,11 @@ async def execute(ui, text):
         visible = {t.name for t in policy.visible_tools()}
         search = "逐次确认" if "web_search" in visible else "不可用"
         computer = computer_status(cfg, visible)
-        shell = "Seatbelt · 逐次确认" if "shell" in visible else "不可用"
+        shell = (
+            f"Seatbelt · {policy.approval} · {cfg.get('shell', {}).get('timeout', 120)}s"
+            if "shell" in visible
+            else "不可用"
+        )
         ui.note(
             f"{cfg['provider']} · {cfg['model']} · {cfg.get('session') or '临时会话'}\n"
             f"{cfg['workspace']}\n{policy.mode} · {policy.sandbox} · 工具级限制，MCP 进程独立运行\n"
