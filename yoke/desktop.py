@@ -1,4 +1,5 @@
 """Serial lab transport. Never connects to the user's display."""
+
 import asyncio
 import json
 import os
@@ -19,13 +20,20 @@ class DockerLab:
         try:
             if not self.docker:
                 raise FileNotFoundError
-            subprocess.run([self.docker, "image", "inspect", IMAGE], check=True, timeout=5,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(
+                [self.docker, "image", "inspect", IMAGE],
+                check=True,
+                timeout=5,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         except (OSError, subprocess.SubprocessError):
             raise ValueError(f"Docker and local {IMAGE} image required") from None
         self.name = "yoke-" + secrets.token_hex(12)
         self.process = None
-        self.output = Path(config.get("output", f"~/.local/state/yoke/drafts/{self.name}.txt")).expanduser()
+        self.output = Path(
+            config.get("output", f"~/.local/state/yoke/drafts/{self.name}.txt")
+        ).expanduser()
         if not self.output.is_absolute() or self.output.exists() or self.output.is_symlink():
             raise ValueError("desktop output must be a new absolute file")
         self.layout = int(config.get("offset", 20)), float(config.get("scale", 1.3))
@@ -35,7 +43,8 @@ class DockerLab:
 
     async def command(self, *args):
         proc = await asyncio.create_subprocess_exec(
-            self.docker, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            self.docker, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        )
         try:
             data, _ = await asyncio.wait_for(proc.communicate(), 5)
             if proc.returncode:
@@ -49,12 +58,28 @@ class DockerLab:
     async def exchange(self, payload):
         if self.process is None:
             self.process = await asyncio.create_subprocess_exec(
-                self.docker, "run", "--pull=never", "--name", self.name, "--rm", "-i",
-                "--network=none", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=32m",
-                "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=64",
-                "--memory=256m", IMAGE, *map(str, self.layout),
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL, limit=2 << 20)
+                self.docker,
+                "run",
+                "--pull=never",
+                "--name",
+                self.name,
+                "--rm",
+                "-i",
+                "--network=none",
+                "--read-only",
+                "--tmpfs",
+                "/tmp:rw,noexec,nosuid,size=32m",
+                "--cap-drop=ALL",
+                "--security-opt=no-new-privileges",
+                "--pids-limit=64",
+                "--memory=256m",
+                IMAGE,
+                *map(str, self.layout),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                limit=2 << 20,
+            )
         proc = self.process
         proc.stdin.write(json.dumps(payload).encode() + b"\n")
         await proc.stdin.drain()
@@ -84,6 +109,7 @@ class DockerLab:
 
 class FakeDesktop(Gate):
     """In-process test double. Never selectable via TOML."""
+
     text = disk = ""
     focus = None
     save_count = publish_count = 0
@@ -91,13 +117,22 @@ class FakeDesktop(Gate):
     window = 1
 
     def snapshot(self):
-        return dict(text=self.text, saved=bool(self.save_count), reopened=self.reopened,
-                    focus=self.focus, save_count=self.save_count, publish_count=self.publish_count,
-                    controls=["field", "save", "reopen"], window=self.window)
+        return dict(
+            text=self.text,
+            saved=bool(self.save_count),
+            reopened=self.reopened,
+            focus=self.focus,
+            save_count=self.save_count,
+            publish_count=self.publish_count,
+            controls=["field", "save", "reopen"],
+            window=self.window,
+        )
 
     def capture(self):
-        return ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"
-                "AAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        return (
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"
+            "AAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        )
 
     def apply(self, action, target, text):
         if action == "type":
@@ -118,7 +153,10 @@ class FakeDesktop(Gate):
 
 
 def desktop_tools(config):
-    if config.get("transport", "isolated-worker") != "isolated-worker" or config.get("app", "DraftPad") != "DraftPad":
+    if (
+        config.get("transport", "isolated-worker") != "isolated-worker"
+        or config.get("app", "DraftPad") != "DraftPad"
+    ):
         raise ValueError("only isolated DraftPad is supported")
     driver = config.get("_driver")
     if not isinstance(driver, FakeDesktop):
@@ -128,6 +166,8 @@ def desktop_tools(config):
         writing = action != "observe"
 
         def prepare(**args):
+            if action == "click" and args.get("target") not in ("field", "save", "reopen"):
+                raise ToolError("denied", "Forbidden DraftPad target")
             resource = "DraftPad (send a fresh window screenshot to the model)"
             if args.get("target") == "save" and isinstance(driver, DockerLab):
                 if driver.output.exists() or driver.output.is_symlink():
@@ -139,21 +179,35 @@ def desktop_tools(config):
             try:
                 result = await driver.exchange(dict(action=action, **args))
                 if "error" in result:
-                    raise ToolError(result["error"], "DraftPad input refused; observe again",
-                                    terminal=result["error"] == "denied")
+                    raise ToolError(
+                        result["error"],
+                        "DraftPad input refused; observe again",
+                        terminal=result["error"] == "denied",
+                    )
                 if result["publish_count"] or not result["frame_id"]:
                     raise ValueError
                 return result
             except ToolError:
                 raise
             except Exception as exc:
-                raise ToolError("unknown" if writing else "desktop_unavailable",
-                                "Check isolated DraftPad manually", terminal=True) from exc
+                raise ToolError(
+                    "unknown" if writing else "desktop_unavailable",
+                    "Check isolated DraftPad manually",
+                    terminal=True,
+                ) from exc
 
-        return Tool("desktop_" + action, description + " Returns a new frame and screenshot.",
-                    schema(**fields), "input" if writing else "screen", handle, prepare=prepare)
+        return Tool(
+            "desktop_" + action,
+            description + " Returns a new frame and screenshot.",
+            schema(**fields),
+            "input" if writing else "screen",
+            handle,
+            prepare=prepare,
+        )
 
-    return [tool("observe", "Observe isolated DraftPad."),
-            tool("click", "Click field, save (once), or reopen.", frame_id=str, target=str),
-            tool("type", "Fill focused empty field with printable ASCII.", frame_id=str, text=str),
-            tool("key", "Press Tab from the focused field.", frame_id=str, key=str)]
+    return [
+        tool("observe", "Observe isolated DraftPad."),
+        tool("click", "Click field, save (once), or reopen.", frame_id=str, target=str),
+        tool("type", "Fill focused empty field with printable ASCII.", frame_id=str, text=str),
+        tool("key", "Press Tab from the focused field.", frame_id=str, key=str),
+    ]

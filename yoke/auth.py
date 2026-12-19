@@ -11,8 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from .oauth import (DIRECT, AuthError, TerminalGrantError, authorize, exchange,
-                    identity, revoke)
+from .oauth import DIRECT, AuthError, TerminalGrantError, authorize, exchange, identity, revoke
 
 
 def _valid(account):

@@ -60,9 +60,17 @@ def _read_regular(directory: int, name: str, info: os.stat_result) -> Iterator[B
 
 def _workspace_path(path: str, write: bool) -> tuple[str, ...]:
     relative = Path(path)
-    if relative.is_absolute() or not relative.parts or ".." in relative.parts or "\0" in path or path.endswith("/"):
+    if (
+        relative.is_absolute()
+        or not relative.parts
+        or ".." in relative.parts
+        or "\0" in path
+        or path.endswith("/")
+    ):
         raise ToolError(
-            "denied", "Use a relative workspace file path without parent traversal.", terminal=True,
+            "denied",
+            "Use a relative workspace file path without parent traversal.",
+            terminal=True,
         )
     if write and (relative.parts[0] != "out" or len(relative.parts) < 2):
         raise ToolError("denied", "Writes are limited to new files under out/.", terminal=True)
@@ -76,14 +84,18 @@ def _workspace_error(error: OSError) -> ToolError:
         return ToolError("denied", "This workspace file already exists.", terminal=True)
     if isinstance(error, PermissionError) or error.errno in (errno.ELOOP, errno.ENOTDIR):
         return ToolError(
-            "denied", "The workspace path is inaccessible or contains a link or special file.", terminal=True,
+            "denied",
+            "The workspace path is inaccessible or contains a link or special file.",
+            terminal=True,
         )
     return ToolError("file_error", "The workspace file operation failed.")
 
 
 @contextmanager
 def _workspace_target(
-    root: Path, path: str, write: bool,
+    root: Path,
+    path: str,
+    write: bool,
 ) -> Iterator[tuple[int, str, os.stat_result]]:
     parts = _workspace_path(path, write)
     try:
@@ -99,15 +111,23 @@ def _workspace_target(
                 info = os.fstat(directory)
             else:
                 info = _regular_stat(directory, name)
-                # A workspace can be an ancestor of either credential store.
-                if info.st_nlink > 1 or name.casefold() == 'auth.json':
-                    for private in (Path.home()/'.config/yoke/chatgpt/auth.json',
-                                    Path(os.getenv('CODEX_HOME', Path.home()/'.codex'))/'auth.json'):
-                        try:
-                            if _identity(info) == _identity(private.stat()):
-                                raise ToolError('denied', 'Credential files are private.', terminal=True)
-                        except FileNotFoundError:
-                            pass
+                # An ancestor workspace must not expose private sessions or authentication.
+                home = Path.home()
+                if info.st_nlink > 1:
+                    raise ToolError("denied", "Hard-linked files are private.", terminal=True)
+                private = [home / ".local/state/yoke/sessions", home / ".config/yoke/chatgpt"]
+                if name.casefold() in ("auth.json", "config.toml"):
+                    private.extend(
+                        [Path(os.getenv("CODEX_HOME", home / ".codex")), home / ".config/yoke"]
+                    )
+                for folder in private:
+                    try:
+                        if _identity(os.fstat(directory)) == _identity(folder.stat()):
+                            raise ToolError(
+                                "denied", "Session and credential files are private.", terminal=True
+                            )
+                    except FileNotFoundError:
+                        continue
             yield directory, name, info
     except OSError as error:
         raise _workspace_error(error) from error
@@ -151,7 +171,7 @@ def _skill_parts(raw: bytes) -> tuple[bytes, bytes]:
         if position > _HEADER_LIMIT:
             raise ValueError(f"YAML front matter exceeds {_HEADER_LIMIT} bytes")
         if line.rstrip(b"\r\n") == b"---":
-            return raw[len(lines[0]):position], raw[position + len(line):]
+            return raw[len(lines[0]) : position], raw[position + len(line) :]
         position += len(line)
     raise ValueError("missing closing YAML front matter delimiter")
 
@@ -174,11 +194,13 @@ def _skill_description(raw: bytes, name: str) -> str:
 
 
 class SkillStore:
-    def __init__(self, roots: list[Path], warn: Callable[[str], None]):
+    def __init__(
+        self, roots: list[Path], warn: Callable[[str], None], filters: dict[Path, set[str]] | None = None
+    ):
         self.loaded: set[str] = set()
         candidates: dict[str, list[_Skill]] = {}
         for root in dict.fromkeys(root.absolute() for root in roots):
-            self._scan_root(root, candidates, warn)
+            self._scan_root(root, candidates, warn, (filters or {}).get(root))
         self._skills: dict[str, _Skill] = {}
         for name, matches in sorted(candidates.items()):
             if len(matches) == 1:
@@ -188,10 +210,17 @@ class SkillStore:
                 warn(f"Duplicate skill {name!r} disabled: {sources}")
 
     @staticmethod
-    def _scan_root(root: Path, candidates: dict[str, list[_Skill]], warn: Callable[[str], None]) -> None:
+    def _scan_root(
+        root: Path,
+        candidates: dict[str, list[_Skill]],
+        warn: Callable[[str], None],
+        allowed: set[str] | None,
+    ) -> None:
         try:
             with _directory(root) as root_descriptor:
                 for name in sorted(os.listdir(root_descriptor)):
+                    if allowed is not None and name not in allowed:
+                        continue
                     source = root / name / "SKILL.md"
                     try:
                         info = os.stat(name, dir_fd=root_descriptor, follow_symlinks=False)
@@ -229,7 +258,9 @@ class SkillStore:
             with _directory(skill.root, (name,)) as directory:
                 raw = _skill_bytes(directory)
         except (OSError, ValueError) as error:
-            raise ToolError("skill_changed", f"Indexed skill is no longer readable: {skill.source}") from error
+            raise ToolError(
+                "skill_changed", f"Indexed skill is no longer readable: {skill.source}"
+            ) from error
         if hashlib.sha256(raw).hexdigest() != skill.digest:
             raise ToolError("skill_changed", f"Skill changed since indexing: {skill.source}")
         result = {"name": name, "source": str(skill.source), "sha256": skill.digest}
@@ -284,7 +315,8 @@ def local_tools(root: Path, skills: SkillStore) -> list[Tool]:
                         raise OSError("readback did not match the write")
             except OSError as error:
                 raise ToolError(
-                    "unknown_effect", "The file may have been created, but readback could not verify it.",
+                    "unknown_effect",
+                    "The file may have been created, but readback could not verify it.",
                     terminal=True,
                 ) from error
         return {"path": str(Path(path)), "sha256": digest, "bytes": len(raw), "verified": True}
@@ -294,15 +326,26 @@ def local_tools(root: Path, skills: SkillStore) -> list[Tool]:
 
     return [
         Tool(
-            "read_file", "Read UTF-8 text from the workspace.",
-            schema(path=str), "read", read_file, prepare=prepare_read,
+            "read_file",
+            "Read UTF-8 text from the workspace.",
+            schema(path=str),
+            "read",
+            read_file,
+            prepare=prepare_read,
         ),
         Tool(
-            "write_file", "Create and verify a new UTF-8 file under the workspace's out/ directory.",
-            schema(path=str, text=str), "write", write_file, prepare=prepare_write,
+            "write_file",
+            "Create and verify a new UTF-8 file under the workspace's out/ directory.",
+            schema(path=str, text=str),
+            "write",
+            write_file,
+            prepare=prepare_write,
         ),
         Tool(
-            "load_skill", "Load the body of an indexed skill into this conversation.",
-            schema(name=str), "read", load_skill,
+            "load_skill",
+            "Load the body of an indexed skill into this conversation.",
+            schema(name=str),
+            "read",
+            load_skill,
         ),
     ]
