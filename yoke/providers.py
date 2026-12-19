@@ -1,4 +1,4 @@
-"""API-key providers. Every model receives (history, tools) and returns a list of items."""
+"""API and loopback providers. Every model receives (history, tools) and returns a list of items."""
 
 import os
 from urllib.parse import urlsplit
@@ -106,7 +106,12 @@ def compatible(client, url, model, protocol, deepseek=False):
                     dict(i, role="system") if i.get("role") == "developer" else i for i in history
                 ]
             payload = dict(model=model, input=history, tools=specs)
-        response = await client.post(endpoint, json=payload)
+        try:
+            response = await client.post(endpoint, json=payload)
+        except httpx.ConnectError:
+            if urlsplit(url).hostname in ("localhost", "127.0.0.1", "::1"):
+                raise Stop(4, "未连上本地模型服务，请检查服务是否运行及 base_url 端口。") from None
+            raise
         if not response.is_success:
             try:
                 code = response.json()["error"]["code"]
@@ -146,23 +151,25 @@ async def api_model(stack, cfg):
     if name == "openai":
         url = url or os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1"
         env = env or "OPENAI_API_KEY"
-    if not env or not url:
-        raise ValueError("Configure base_url and api_key_env for this provider")
-    key = os.getenv(env)
-    if not key:
-        raise ValueError(f"Set {env} for {name}")
+    if not url:
+        raise ValueError("Configure base_url for this provider")
     url = url.rstrip("/")
     parsed = urlsplit(url)
     loopback = parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1", "::1")
     if (
         not parsed.hostname
-        or parsed.username
-        or parsed.password
+        or parsed.username is not None
+        or parsed.password is not None
         or parsed.query
         or parsed.fragment
         or (parsed.scheme != "https" and not loopback)
     ):
         raise ValueError("Use HTTPS or a loopback endpoint")
+    if not env and not loopback:
+        raise ValueError("Only a loopback model can omit api_key_env")
+    key = os.getenv(env) if env else None
+    if env and not key:
+        raise ValueError(f"Set {env} for {name}")
     cfg["route_id"] = [protocol, url, env]
     if name == "openai" and protocol == "responses":
         from openai import AsyncOpenAI
@@ -177,7 +184,7 @@ async def api_model(stack, cfg):
 
     client = await stack.enter_async_context(
         httpx.AsyncClient(
-            headers={"Authorization": "Bearer " + key},
+            headers={"Authorization": "Bearer " + key} if key else {},
             trust_env=False,
             timeout=120,
             follow_redirects=False,

@@ -54,6 +54,11 @@ class Session:
         elif self.policy.sandbox != "workspace":
             rules += "Read-only permissions. Do not attempt changes. "
         available = {tool.name for tool in self.policy.visible_tools()}
+        if "read_file" in available:
+            rules += (
+                "When asked about a workspace file, call read_file first. Never infer contents from the name. "
+                "If asked for exact text only, output the text verbatim without explanation or Markdown. "
+            )
         if "web_search" in available:
             rules += (
                 "For current events, ambiguous product names, versions or explicit lookup requests, "
@@ -62,11 +67,12 @@ class Session:
             )
         else:
             rules += "Web search is unavailable here. Check /permissions and /plugins if relevant. "
-        if self.cfg.get("_host_computer"):
+        if "computer_ax_observe" in available or "computer_pad_observe" in available:
             rules += (
-                "For computer tasks use only the registered computer_ tools (Mac) or browser MCP "
-                "(isolated Chrome). The host's private tabs and desktop bridge are unavailable. "
-                "Never use the Node REPL for desktop or browser access. "
+                "For desktop tasks prefer structured computer_ax tools or computer_pad for Yoke DraftPad. "
+                "Use only the listed computer tools or browser MCP. Never use JS to bypass permissions. "
+                "Use a fresh frame for each action, then verify the result by reading it back. "
+                "The host's private tabs and desktop bridge are unavailable. "
             )
         if "load_skill" in available:
             rules += "Load a matching skill before following its workflow. Skills: " + dump(

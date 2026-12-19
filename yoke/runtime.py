@@ -7,7 +7,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .codex import preferences
-from .imports import apply_imports
+from .imports import apply_imports, local_devices
 from .providers import api_model, choose_provider
 
 
@@ -40,17 +40,52 @@ async def select_model(model, requested, prefs, cfg):
         print(f"ChatGPT plan · {slug}", file=sys.stderr)
 
 
+def configuration(path=None):
+    if path is None:
+        path = Path.home() / ".config/yoke/config.toml"
+        if not path.exists():
+            return {}
+    return tomllib.loads(path.read_text())
+
+
+def route_config(args):
+    """Resolve model options without opening credentials, adapters or network connections."""
+    cfg = configuration(getattr(args, "config", None))
+    standalone = getattr(args, "standalone", False) or cfg.get("standalone", False)
+    if not isinstance(standalone, bool):
+        raise ValueError("standalone must be a boolean")
+    cfg["standalone"] = standalone
+    if not standalone:
+        return cfg
+    local = cfg.setdefault("providers", {}).setdefault("local", {})
+    local.setdefault("base_url", "http://127.0.0.1:8080/v1")
+    local.setdefault("protocol", "chat_completions")
+    local.setdefault("model", os.getenv("YOKE_MODEL") or "default_model")
+    return cfg
+
+
 def configure(args, auth, warn):
-    path = args.config or Path.home() / ".config/yoke/config.toml"
-    cfg = tomllib.loads(path.read_text()) if args.config or path.exists() else {}
+    cfg = route_config(args)
     auto = args.config is None and getattr(args, "command", None) in {
         "chat",
         "doctor",
         "skills",
         "tools",
     }
-    apply_imports(cfg, warn, automatic=auto)
     requested = args.provider or cfg.get("provider") or cfg.get("default_provider")
+    cfg["profile"] = args.desktop
+    if cfg["standalone"]:
+        requested = requested or "local"
+        web = cfg.get("web", {})
+        if requested in ("chatgpt", "codex") or (
+            web.get("enabled", True) and web.get("provider") in ("codex", "chatgpt")
+        ):
+            raise ValueError("standalone mode excludes subscription and Codex services")
+        local_devices(cfg)
+    else:
+        apply_imports(cfg, warn, automatic=auto)
+        if cfg.get("browser", {}).get("enabled") and not cfg.get("_local_browser"):
+            local_devices(cfg, browser=True)
     status = auth.status() if requested in (None, "chatgpt") else {}
     default_model = cfg.get("model") or os.getenv(cfg.get("model_env", "YOKE_MODEL"))
     provider = choose_provider(
@@ -82,10 +117,19 @@ def configure(args, auth, warn):
         model=model,
         workspace=root,
         zone=ZoneInfo(zone),
-        profile=args.desktop,
         skill=args.skill,
         session=getattr(args, "session", None),
     )
+    cfg["vision"] = options.get(
+        "vision",
+        cfg.get(
+            "vision",
+            provider == "chatgpt"
+            or (provider == "openai" and options.get("protocol", "responses") == "responses"),
+        ),
+    )
+    if options.get("protocol") == "chat_completions":
+        cfg["vision"] = False
     if "window_tokens" in options:
         cfg.setdefault("context", {})["window_tokens"] = options["window_tokens"]
     if "model_reasoning_effort" in options:
@@ -124,6 +168,10 @@ def configure_web(cfg, prefs, warn):
 async def connect(stack, cfg, auth, status, prefs):
     provider = cfg["provider"]
     web = cfg.get("web", {})
+    if cfg.get("standalone") and (
+        provider in ("chatgpt", "codex") or web.get("provider") in ("chatgpt", "codex")
+    ):
+        raise ValueError("standalone mode excludes subscription and Codex services")
     if provider == "chatgpt":
         if not status.get("logged_in") or not status.get("plan_enabled"):
             raise ValueError("ChatGPT plan authorization required. Run yoke login.")

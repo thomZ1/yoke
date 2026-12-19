@@ -11,6 +11,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import ax
+from .ax import capabilities as capabilities
 from .tools import Tool, ToolError, schema
 
 _KEYS = {"Tab": 48, "Left": 123, "Right": 124, "Down": 125, "Up": 126}
@@ -26,18 +28,20 @@ class Window:
     height: float
 
 
-def _window():
+def _window(app="TextEdit"):
     import Quartz as q
     from AppKit import NSRunningApplication
 
-    apps = NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.TextEdit")
-    if len(apps) != 1 or str(apps[0].bundleURL().path()) != "/System/Applications/TextEdit.app":
-        raise ToolError("denied", "Open the system TextEdit app first")
+    if app not in _APPS:
+        raise ToolError("denied", "Unsupported application")
+    apps = NSRunningApplication.runningApplicationsWithBundleIdentifier_(_APPS[app])
+    if len(apps) != 1 or str(apps[0].bundleURL().path()) != f"/System/Applications/{app}.app":
+        raise ToolError("denied", f"Open the system {app} app first")
     pid = apps[0].processIdentifier()
     rows = q.CGWindowListCopyWindowInfo(q.kCGWindowListOptionOnScreenOnly, 0)
     windows = [row for row in rows if row[q.kCGWindowOwnerPID] == pid and row[q.kCGWindowLayer] == 0]
     if len(windows) != 1:
-        raise ToolError("denied", "Keep exactly one visible TextEdit window")
+        raise ToolError("denied", f"Keep exactly one visible {app} window")
     row = windows[0]
     bounds = row[q.kCGWindowBounds]
     return Window(
@@ -231,3 +235,8 @@ def app_tools():
             launch,
         ),
     ]
+
+
+def ax_tools():
+    """Expose only our fixed system applications to the accessibility adapter."""
+    return ax.tools(_window)

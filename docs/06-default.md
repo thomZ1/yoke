@@ -30,6 +30,8 @@
 
 ## 真实任务记录
 
+以下为旧版基线。新增的 AX 控制、独立运行与最新验收见[本轮记录](08-macos-stories.md)。
+
 本机测试使用 100×28 的 PTY 和当前用户已有的 Yoke 登录态。直接输入 `yoke`，不提供模型、配置或工作区参数。检查 /skills、/mcp、/model、/status 并输入 `/model chatgpt gpt-6.1-terra`。Mac 和最终联网复测均移除了宿主 BROWSER_USE_ACCESS_* 和 CODEX_APP_RUNTIME_CLI_PATH 环境变量。模型请求、搜索、MCP 和应用状态均使用真实后端。
 
 | 验收项 | 实际结果 |

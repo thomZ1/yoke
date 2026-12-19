@@ -114,14 +114,26 @@ async def build(cfg, stack, skills, warning=warn):
     tools = local_tools(cfg["workspace"], skills)
     if cfg.get("web"):
         tools.extend(web_tools(cfg["web"]))
-    if cfg.get("computer", {}).get("enabled"):
-        from .macos import app_tools, computer_tools
+    profile = cfg.get("profile")
+    if profile == "pad":
+        from .cocoa import cocoa_tools
 
-        if cfg["computer"].get("local_apps"):
+        if sys.platform != "darwin":
+            raise ValueError("DraftPad requires macOS")
+        destination = Path.home() / ".local/state/yoke/drafts"
+        destination.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if destination.is_symlink():
+            raise ValueError("Invalid draft directory")
+        tools.extend(cocoa_tools(stack, destination / f"{uuid.uuid4().hex}.txt"))
+    elif cfg.get("computer", {}).get("enabled") and not profile:
+        from .macos import app_tools, ax_tools, computer_tools
+
+        if cfg["computer"].get("local_apps", cfg.get("standalone", False)):
             tools.extend(app_tools())
-        if cfg["provider"] != "codex":
+            tools.extend(ax_tools())
+        if cfg["provider"] != "codex" and cfg.get("vision", False):
             tools.extend(computer_tools(cfg["computer"]))
-    if profile := cfg.get("profile"):
+    if profile and profile != "pad":
         from .desktop import desktop_tools
 
         if not cfg.get("vision", False):
@@ -138,6 +150,13 @@ async def manage(args):
         await auth.login(open_browser=not args.no_browser, new=args.new, account=args.account)
         warn("Manage plan usage in ChatGPT settings.")
     elif args.command == "models":
+        from .commands import models
+        from .runtime import route_config
+
+        cfg = route_config(args)
+        if cfg["standalone"]:
+            print(dump([dict(route=route, source=source) for route, source in models(cfg)]))
+            return 0
         async with AsyncExitStack() as stack:
             model = await connect_chatgpt(stack, auth)
             rows = await model.models()
@@ -236,6 +255,13 @@ async def start(args):
         roots = cfg.get("skill_roots", ["~/.config/yoke/skills"])
         skills = SkillStore([Path(p).expanduser() for p in roots], warn, cfg.get("_skill_filters"))
         if args.command == "doctor":
+            from .ax import capabilities, request_access
+
+            if args.request_ax:
+                request_access()
+                warn(
+                    "请为运行 Yoke 的终端授权。macOS 27 请查看“隐私与安全性 → 设备控制和数据访问”。授权后在同一终端重跑 yoke doctor。"
+                )
             print(
                 dump(
                     dict(
@@ -247,6 +273,8 @@ async def start(args):
                         mcp=list(cfg.get("mcp", {})),
                         search=cfg.get("web", {}).get("provider"),
                         computer=cfg.get("computer", {}).get("app"),
+                        standalone=cfg["standalone"],
+                        macos=capabilities() if sys.platform == "darwin" else None,
                         docker=bool(shutil.which("docker")),
                     )
                 )
@@ -292,7 +320,9 @@ def main():
     account.add_argument("--new", action="store_true")
     account.add_argument("--account", metavar="LABEL")
     commands.add_parser("auth").add_argument("action", choices=["status", "logout"])
-    commands.add_parser("models", help="List eligible ChatGPT models")
+    inventory = commands.add_parser("models", help="List ChatGPT models or standalone routes")
+    inventory.add_argument("--standalone", action="store_true")
+    inventory.add_argument("--config", type=Path)
     for name in ("run", "chat", "doctor", "skills", "tools"):
         sub = commands.add_parser(name)
         sub.add_argument(
@@ -301,6 +331,13 @@ def main():
         sub.add_argument("--workspace", type=Path, default=Path.cwd())
         sub.add_argument("--timezone")
         sub.add_argument("--provider")
+        sub.add_argument(
+            "--standalone", action="store_true", help="Exclude Codex and subscription routes"
+        )
+        if name == "doctor":
+            sub.add_argument(
+                "--request-ax", action="store_true", help="Ask macOS for terminal Accessibility access"
+            )
         if name == "chat":
             sub.add_argument("--plain", action="store_true", help="Use the line interface")
         if name in ("chat", "run"):
@@ -316,7 +353,10 @@ def main():
         if name in ("skills", "tools"):
             sub.add_argument("action", choices=["list"])
     try:
-        return asyncio.run(start(parser.parse_args(sys.argv[1:] or ["chat"])))
+        argv = sys.argv[1:] or ["chat"]
+        if argv[0] == "--standalone":
+            argv = ["chat", *argv]
+        return asyncio.run(start(parser.parse_args(argv)))
     except KeyboardInterrupt:
         return 130
     except Stop as stop:

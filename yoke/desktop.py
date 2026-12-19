@@ -61,6 +61,7 @@ class DockerLab:
                 self.docker,
                 "run",
                 "--pull=never",
+                "--init",  # xvfb-run must receive the X server readiness signal outside PID 1.
                 "--name",
                 self.name,
                 "--rm",
@@ -81,9 +82,14 @@ class DockerLab:
                 limit=2 << 20,
             )
         proc = self.process
-        proc.stdin.write(json.dumps(payload).encode() + b"\n")
-        await proc.stdin.drain()
-        reply = json.loads(await proc.stdout.readline())
+        try:
+            proc.stdin.write(json.dumps(payload).encode() + b"\n")
+            await proc.stdin.drain()
+            reply = json.loads(await asyncio.wait_for(proc.stdout.readline(), timeout=12))
+        except (TimeoutError, asyncio.CancelledError):
+            # Never consume a delayed frame as the response to another command.
+            await self.close()
+            raise
         if payload.get("target") == "save" and not reply.get("error"):
             raw = await self.command("exec", self.name, "cat", "/tmp/draft.txt")
             if not reply["saved"] or reply["save_count"] != 1 or raw.decode("ascii") != reply["text"]:
