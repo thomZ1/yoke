@@ -74,7 +74,7 @@ class Context:
             self.compactions = self.snapshot.restore(self.session)
 
     def stats(self):
-        tools = self.session.tools + list(self.session.external)
+        tools = self.session.policy.visible_tools()
         history = self.session.history
         size = _size(history, [tool.spec() for tool in tools])
         return dict(
@@ -91,7 +91,7 @@ class Context:
         if getattr(session, "pending", None):
             return False
         if specs is None:
-            specs = [tool.spec() for tool in session.tools + list(session.external)]
+            specs = [tool.spec() for tool in session.policy.visible_tools()]
         goals, steps = _boundaries(history)
         if not goals:
             return False

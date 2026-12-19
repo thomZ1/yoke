@@ -35,7 +35,9 @@ async def select_model(model, requested, prefs, cfg):
         prefs.get("model_reasoning_effort") if slug == preferred else None
     )
     model.select(slug, effort)
-    print(f"ChatGPT plan · {slug}", file=sys.stderr)
+    cfg["_catalog"] = [row["slug"] for row in models]
+    if not cfg.get("_interactive"):
+        print(f"ChatGPT plan · {slug}", file=sys.stderr)
 
 
 def configure(args, auth, warn):
@@ -76,6 +78,9 @@ def configure(args, auth, warn):
         cfg.setdefault("context", {})["window_tokens"] = options["window_tokens"]
     if "model_reasoning_effort" in options:
         cfg["model_reasoning_effort"] = options["model_reasoning_effort"]
+    for key in ("mode", "sandbox"):
+        if value := getattr(args, key, None):
+            cfg.setdefault("terminal", {})[key] = value
     configure_web(cfg, prefs, warn)
     return cfg, status, prefs
 

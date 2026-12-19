@@ -36,7 +36,8 @@ def warn(message):
 
 
 class Events:
-    def __init__(self, machine):
+    def __init__(self, machine, observer=None, warning=None):
+        self.observer = observer
         self.machine = machine
         self.session = uuid.uuid4().hex
         self.seq = self.step = 0
@@ -55,7 +56,7 @@ class Events:
                     elif row["type"] == "tool.end" and row["status"] != "unknown_effect":
                         pending.discard(key)
         if pending:
-            warn(f"Check {len(pending)} unresolved actions in {self.path} before retrying")
+            (warning or warn)(f"Check {len(pending)} unresolved actions in {self.path} before retrying")
 
     def __call__(self, event, **data):
         if event == "turn.start":
@@ -76,7 +77,9 @@ class Events:
             print(dump({k: v for k, v in row.items() if k != "answer"}), file=log, flush=True)
             if event in ("tool.start", "tool.end"):
                 os.fsync(log.fileno())
-        if self.machine:
+        if self.observer:
+            self.observer(row)
+        elif self.machine:
             print(dump(row), flush=True)
         elif event == "turn.end":
             print(data["answer"])
@@ -102,7 +105,7 @@ async def prompt(message):
         loop.remove_reader(sys.stdin)
 
 
-async def build(cfg, stack, skills):
+async def build(cfg, stack, skills, warning=warn):
     from .mcp_bridge import mcp_tools
     from .web import web_tools
 
@@ -119,7 +122,7 @@ async def build(cfg, stack, skills):
         if not cfg.get("vision", False):
             raise ValueError("Set vision=true for an image-capable model")
         tools += desktop_tools(dict(cfg["desktop"][profile], _stack=stack))
-    external = await mcp_tools(cfg.get("mcp", {}), stack, warn)
+    external = await mcp_tools(cfg.get("mcp", {}), stack, warning)
     return tools, external
 
 
@@ -204,6 +207,18 @@ async def start(args):
     if args.command in ("login", "auth", "models"):
         return await manage(args)
 
+    if (
+        args.command == "chat"
+        and not args.plain
+        and not args.json
+        and sys.stdin.isatty()
+        and sys.stdout.isatty()
+        and os.environ.get("TERM") != "dumb"
+    ):
+        from .terminal import launch
+
+        return await launch(args)
+
     async def approve(tool, params, resource):
         if args.json or not sys.stdin.isatty():
             return False
@@ -280,8 +295,12 @@ def main():
         sub.add_argument("--workspace", type=Path, default=Path.cwd())
         sub.add_argument("--timezone")
         sub.add_argument("--provider")
+        if name == "chat":
+            sub.add_argument("--plain", action="store_true", help="Use the line interface")
         if name in ("chat", "run"):
             sub.add_argument("--session")
+            sub.add_argument("--mode", choices=("build", "plan"))
+            sub.add_argument("--sandbox", choices=("workspace", "read-only", "strict"))
         sub.add_argument("--model")
         sub.add_argument("--desktop")
         sub.add_argument("--skill")
@@ -291,7 +310,7 @@ def main():
         if name in ("skills", "tools"):
             sub.add_argument("action", choices=["list"])
     try:
-        return asyncio.run(start(parser.parse_args()))
+        return asyncio.run(start(parser.parse_args(sys.argv[1:] or ["chat"])))
     except KeyboardInterrupt:
         return 130
     except Stop as stop:

@@ -1,0 +1,341 @@
+"""Drive a real PTY and inspect rendered cells, requests, audit and filesystem separately."""
+
+import asyncio
+import json
+import os
+import pty
+import re
+import runpy
+import select
+import signal
+import subprocess
+import sys
+import termios
+import time
+from pathlib import Path
+
+import httpx
+import pyte
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+INVENTORY = ROOT / "examples/inventory.py"
+MCP = "mcp__inventory__get_version"
+ESC = "\x1b"
+
+
+def rows(path):
+    if not path.exists():
+        return []
+    return [
+        json.loads(line) for line in path.read_text().splitlines(keepends=True) if line.endswith("\n")
+    ]
+
+
+def simulate():
+    """Executed in the child. No UI or model internals are patched."""
+    home = Path.home()
+
+    def guard(event, args):
+        if event == "socket.connect":
+            raise AssertionError("Unexpected network")
+        if event == "subprocess.Popen" and str(INVENTORY) not in args[1]:
+            raise AssertionError("Unexpected child")
+
+    async def respond(self, request):
+        body = json.loads(request.content)
+        with (home / "requests").open("a") as file:
+            print(json.dumps([str(request.url), body]), file=file)
+        history = body["input"]
+        prompt = next(row["content"] for row in reversed(history) if row.get("role") == "user")
+        if prompt == "slow":
+            await asyncio.sleep(30)
+        if prompt.startswith("write-") and history[-1].get("role") == "user":
+            args = dict(path=f"out/{prompt}.txt", text="fresh-content")
+            item = dict(
+                type="function_call", name="write_file", arguments=json.dumps(args), call_id=prompt
+            )
+        else:
+            item = dict(
+                type="message",
+                role="assistant",
+                content=[dict(type="output_text", text="ACK-" + prompt)],
+            )
+        return httpx.Response(200, json=dict(status="completed", output=[item]))
+
+    sys.addaudithook(guard)
+    httpx.AsyncHTTPTransport.handle_async_request = respond
+    runpy.run_module("yoke", run_name="__main__")
+
+
+@pytest.fixture
+def launch(tmp_path):
+    cfg = tmp_path / ".config/yoke"
+    cfg.mkdir(parents=True)
+    workspace = tmp_path / "lab"
+    (workspace / "out").mkdir(parents=True)
+    (cfg / "config.toml").write_text(f"""
+[providers.other]
+protocol = "responses"
+model = "second-model"
+base_url = "https://second.invalid"
+api_key_env = "OTHER_KEY"
+[mcp.inventory]
+command = {json.dumps(sys.executable)}
+args = [{json.dumps(str(INVENTORY))}]
+tools = ["get_version"]
+read_only = ["get_version"]
+required = true
+""")
+    env = dict(
+        HOME=str(tmp_path),
+        TZ="UTC",
+        PATH=os.defpath,
+        DEEPSEEK_API_KEY="fixture-terminal-key",
+        OTHER_KEY="fixture-route-key",
+        TERM="xterm-256color",
+        PROMPT_TOOLKIT_NO_CPR="1",
+        PYTHONUTF8="1",
+    )
+
+    def command(name="chat", *args):
+        return dict(
+            args=[
+                sys.executable,
+                __file__,
+                name,
+                "--provider",
+                "deepseek",
+                "--workspace",
+                str(workspace),
+                *args,
+            ],
+            cwd=ROOT,
+            env=env,
+        )
+
+    return command
+
+
+class Terminal:
+    def __init__(self, home, launch):
+        self.master, self.slave = pty.openpty()
+        self.attrs = termios.tcgetattr(self.slave)
+        termios.tcsetwinsize(self.slave, (28, 100))
+        self.screen = pyte.Screen(100, 28)
+        self.stream = pyte.ByteStream(self.screen)
+        self.proc = subprocess.Popen(**launch, stdin=self.slave, stdout=self.slave, stderr=self.slave)
+        self.raw = bytearray()
+        self.posts = home / "requests"
+        self.audit = home / ".local/state/yoke/events.jsonl"
+
+    def resize(self, cols, lines):
+        self.screen.resize(lines=lines, columns=cols)
+        termios.tcsetwinsize(self.slave, (lines, cols))
+        self.proc.send_signal(signal.SIGWINCH)
+
+    def send(self, text):
+        os.write(self.master, text.encode())
+
+    def wait(self, condition, timeout=5):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if select.select([self.master], [], [], 0.05)[0]:
+                chunk = os.read(self.master, 65536)
+                self.raw.extend(chunk)
+                self.stream.feed(chunk)
+            # pyte.display can index an empty CJK continuation cell during partial redraws.
+            view = "\n".join(
+                "".join(self.screen.buffer[y][x].data for x in range(self.screen.columns))
+                for y in range(self.screen.lines)
+            )
+            if condition(view):
+                return view
+            if self.proc.poll() is not None:
+                break
+        pytest.fail(f"Terminal condition not met, returncode={self.proc.poll()}:\n{view}")
+
+    def see(self, pattern, timeout=5):
+        return self.wait(lambda view: re.search(pattern, view, re.IGNORECASE), timeout)
+
+    def ask(self, text):
+        self.send(text + "\r")
+        self.see("ACK-" + text)
+        url, body = rows(self.posts)[-1]
+        assert body["input"][-1]["content"] == text
+        return {tool["name"] for tool in body["tools"]}
+
+    def done(self, before):
+        self.wait(lambda view: any(row["type"] == "turn.end" for row in rows(self.audit)[before:]))
+
+    def close(self):
+        try:
+            if self.proc.poll() is None:
+                self.proc.kill()
+            self.proc.wait(timeout=5)
+        finally:
+            os.close(self.master)
+            os.close(self.slave)
+
+
+@pytest.fixture
+def terminal(tmp_path, launch):
+    term = Terminal(tmp_path, launch())
+    try:
+        term.see("Tab 切模式", timeout=12)
+        yield term
+        term.send("/exit\r")
+        term.wait(lambda view: term.proc.poll() is not None)
+        assert term.proc.returncode == 0
+        # On macOS even a direct tty.setraw/tcsetattr round trip sets the transient PENDIN bit.
+        restored = termios.tcgetattr(term.slave)
+        for attrs in (restored, term.attrs):
+            attrs[3] &= ~getattr(termios, "PENDIN", 0)
+        assert restored == term.attrs
+        assert b"fixture-terminal-key" not in term.raw and b"fixture-route-key" not in term.raw
+        assert b"Traceback" not in term.raw
+    finally:
+        term.close()
+
+
+def test_palette_edit_resize(terminal):
+    t = terminal
+    view = t.see("deepseek-flash").lower()
+    assert "yoke" in view and "lab" in view and "tab" in view
+    t.send("/")
+    t.see("Tab 补全")
+    t.send("perm")
+    t.see("/permissions")
+    t.send("\t")
+    t.see("/permissions")
+    t.send(ESC)
+    t.wait(lambda s: "Tab 补全" not in s)
+    t.send("中文草稿")
+    t.see("中文草稿")
+    t.send("\x10")
+    t.see("Tab 补全")
+    t.send(ESC)
+    t.wait(lambda s: "Tab 补全" not in s)
+    t.see("中文草稿")
+    t.send("\t")
+    assert "中文草稿" in t.see("plan")
+    t.resize(64, 19)
+    t.wait(lambda s: "中文草稿" in s and "plan" in s.lower())
+    t.send("\r")
+    t.see("ACK-中文草稿")
+    assert len(rows(t.posts)) == 1
+
+
+def test_policy_changes_affect_wire_catalog_and_writes(terminal, tmp_path):
+    t = terminal
+    baseline = t.ask("initial")
+    assert {"read_file", "write_file", MCP} <= baseline
+    t.send("\t")
+    t.see("plan")
+    assert "write_file" not in t.ask("in-plan")
+    before = len(rows(t.audit))
+    t.send("write-blocked\r")
+    t.done(before)
+    assert not list((tmp_path / "lab/out").iterdir())
+    t.send("\t")
+    t.see("build")
+    assert "write_file" in t.ask("rebuilt")
+    t.send("/permissions\r")
+    t.see(r"strict")
+    t.send(ESC + "[B")
+    t.see("› read-only")
+    t.send("\r")
+    t.wait(lambda view: "Tab 补全" not in view and "read-only" in view)
+    assert "write_file" not in t.ask("restricted")
+    t.send("/permissions strict\r")
+    assert MCP not in t.ask("local-only")
+    t.send("/permissions workspace\r/plugins files\r")
+    assert not {"read_file", "write_file"} & t.ask("muted")
+    t.send("/plugins files\r/mcp inventory\r")
+    tools = t.ask("disconnected")
+    assert "write_file" in tools and MCP not in tools
+    t.send("/mcp inventory\r")
+    assert MCP in t.ask("restored")
+
+
+def test_cancel_and_one_shot_approval(terminal, tmp_path):
+    t = terminal
+    t.send("slow\r")
+    t.wait(lambda view: rows(t.posts) and "Esc 中断" in view)
+    t.send(ESC)
+    t.done(0)
+    assert rows(t.audit)[-1]["code"] == 130
+    t.ask("after-cancel")
+    for action, key in [("default", "\r"), ("no", "n"), ("yes", "y"), ("escape", ESC)]:
+        before = len(rows(t.audit))
+        name = f"write-{action}"
+        target = tmp_path / "lab/out" / (name + ".txt")
+        t.send(name + "\r")
+        t.see(name + r"\.txt")
+        assert not target.exists()
+        t.send(key)
+        t.done(before)
+        actions = rows(t.audit)[before:]
+        count = sum(row["type"] == "tool.start" for row in actions)
+        assert count == int(key == "y")
+        if key == "y":
+            assert target.read_text() == "fresh-content"
+            assert rows(t.posts)[-1][1]["input"][-1]["call_id"] == name
+        else:
+            assert not target.exists()
+    assert len(list((tmp_path / "lab/out").iterdir())) == 1
+
+
+def test_model_switch_and_rollback(terminal):
+    t = terminal
+    t.ask("prior-secret")
+    t.send("/model other\r")
+    t.see("second-model")
+    t.ask("new-route")
+    url, body = rows(t.posts)[-1]
+    assert url == "https://second.invalid/responses" and body["model"] == "second-model"
+    assert "prior-secret" not in json.dumps(body)
+    t.send("/model nonexistent\r")
+    t.see("Unknown provider")
+    t.ask("after-invalid")
+    assert rows(t.posts)[-1][0] == url
+    assert "new-route" in json.dumps(rows(t.posts)[-1])
+
+
+@pytest.mark.parametrize("args", [("chat",), ("chat", "--plain"), ("run", "--json", "pipe")])
+def test_unstyled_pipes(launch, args):
+    result = subprocess.run(
+        **launch(*args), capture_output=True, text=True, timeout=15, input="pipe\n/exit\n"
+    )
+    assert result.returncode == 0 and ESC not in result.stdout + result.stderr
+    assert "ACK-pipe" in result.stdout
+    if args[0] == "run":
+        assert json.loads(result.stdout.splitlines()[-1])["answer"] == "ACK-pipe"
+
+
+def test_settings_changes_survive_new_process(tmp_path, launch):
+    for first in (True, False):
+        t = Terminal(tmp_path, launch())
+        try:
+            t.see("Tab 切模式", timeout=12)
+            t.send("/settings\r")
+            t.see("Tab 补全")
+            if first:
+                t.see(r"详情.*ON")
+                t.send("\r")
+            t.see(r"详情.*OFF")
+            t.send(ESC)
+            t.wait(lambda s: "Tab 补全" not in s)
+            if first:
+                t.send("/settings save\r")
+                t.see(r"已保存|saved")
+            t.send("/exit\r")
+            t.wait(lambda view: t.proc.poll() is not None)
+            assert t.proc.returncode == 0
+            assert not rows(t.posts)
+        finally:
+            t.close()
+
+
+if __name__ == "__main__":
+    simulate()

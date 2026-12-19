@@ -17,6 +17,20 @@ yoke skills list
 
 当前机器的依赖版本保存在 [requirements.lock](requirements.lock)。复现时可以先运行 `python -m pip install -r requirements.lock`，再运行 `python -m pip install --no-deps -e .`。构建时使用的 setuptools 版本见 [build-constraints.txt](build-constraints.txt)。
 
+### 终端工作台
+
+```sh
+yoke                   # 与 yoke chat 相同
+yoke chat --mode plan --sandbox read-only
+yoke chat --plain      # 保留行式输入
+```
+
+首次使用默认模型先运行 `yoke login`。全屏工作台显示当前工作区、模型、模式、工具和上下文用量。执行时显示当前步骤、工具名、审批、耗时及结果。输入 `/` 或按 Ctrl+P 打开命令面板。↑↓ 选择，Enter 执行。Tab 在正文切换 Build / Plan，在菜单补全。Esc 关闭面板或中断当前任务。写入等审批只接受 Y 单次授权。Ctrl+D 或 /exit 退出。
+
+- `/model` 切换模型，`/permissions` 选择工具级沙箱，`/plugins` 管理内置工具组，`/mcp` 切换已连接服务的工具可见性。权限范围详见[工具限制](docs/terminal-policy.md)，不提供进程级隔离。
+- `/settings` 调整详情和自动压缩。`/settings save` 为当前工作区和配置文件保存终端偏好。模型路由保留在 TOML 中配置。
+- 非交互管道、`--json`、`TERM=dumb` 或 `--plain` 使用原有文本路径。更多见[终端设计和快捷键](docs/05-terminal.md)与[独立终端验收](docs/terminal-qa.md)。
+
 ### 从最小循环到真实任务
 
 1. 离线运行 `python examples/minimal.py`。这个[短样板](examples/minimal.py)只替换模型决策，实际执行工具和回填。终端显示两次 model.request 和一次 inventory，最终版本应为 1.4.2。

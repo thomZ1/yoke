@@ -185,3 +185,19 @@ async def test_only_explicit_window_errors_allow_recovery(backend):
         with pytest.raises(Stop) as exc:
             await model([], [])
         assert exc.value.reason == reason
+
+
+async def test_status_only_stream_progress_never_publishes_partial_text(backend):
+    model, _, replies = backend
+    updates = []
+    model.progress = updates.append
+    events = [
+        {"type": "response.output_item.added", "item": {"type": "function_call"}},
+        {"type": "response.output_text.delta", "delta": "sensitive"},
+        {"type": "response.failed"},
+    ]
+    replies.append(httpx.Response(200, text="".join(f"data: {json.dumps(e)}\n\n" for e in events)))
+    with pytest.raises(Stop):
+        await model([], [])
+    assert len(updates) == 2 and "9" in updates[-1]
+    assert "sensitive" not in str(updates)

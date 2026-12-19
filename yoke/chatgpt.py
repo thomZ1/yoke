@@ -18,10 +18,10 @@ def check_overflow(data):
         raise Stop(4, "context_overflow")
 
 
-async def completed(response):
+async def completed(response, progress=None):
     # Some streams end with an empty snapshot. Buffer completed items but
     # never expose them to dispatch until response.completed arrives.
-    lines, finished = [], {}
+    lines, finished, received = [], {}, 0
     async for line in response.aiter_lines():
         if line.startswith("data:"):
             lines.append(line[5:].lstrip())
@@ -33,6 +33,15 @@ async def completed(response):
             break
         event = json.loads(data)
         kind = event["type"]
+        if progress and kind == "response.output_text.delta":
+            received += len(event.get("delta", ""))
+            progress(f"正在接收回复 · {received} 字符")
+        if (
+            progress
+            and kind == "response.output_item.added"
+            and event.get("item", {}).get("type") == "function_call"
+        ):
+            progress("正在生成工具参数")
         if kind in ("response.failed", "response.incomplete", "error"):
             check_overflow(event.get("response", {}).get("error"))
             check_overflow(event.get("error", event))
@@ -64,7 +73,7 @@ class ChatGPT:
 
     def __init__(self, auth, client):
         self.auth, self.client = auth, client
-        self.model = self.effort = None
+        self.model = self.effort = self.progress = None
 
     def select(self, slug, effort=None):
         self.model, self.effort = slug, effort
@@ -93,7 +102,7 @@ class ChatGPT:
                             check_overflow(data.get("error"))
                     raise Stop(4, f"chatgpt_http_{response.status_code}")
                 if body is not None:
-                    return await completed(response)
+                    return await completed(response, self.progress)
                 await response.aread()
                 rows = response.json()["models"]
                 if not isinstance(rows, list):
