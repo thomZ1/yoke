@@ -271,3 +271,13 @@ def footer(state, width):
         ("muted", "  " + sandbox + gap + budget),
         ("key", keys),
     )
+
+
+def duration_text(seconds):
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    minutes, seconds = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {minutes:02d}m {seconds:02d}s"
+    return f"{minutes}m {seconds:02d}s"
