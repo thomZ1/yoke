@@ -98,7 +98,7 @@ class Session:
         self.pending, self.uncertain = {}, set()
         self.emit("turn.start")
         try:
-            async with asyncio.timeout(self.cfg.get("turn_seconds", 180)):
+            async with asyncio.timeout(self.cfg.get("turn_seconds", 1800)):
                 answer = await self.loop(text)
             code = 0
         except Stop as stop:
@@ -177,7 +177,7 @@ class Session:
         return clock
 
     def check_time(self, start):
-        if self.tick() - start >= self.cfg.get("turn_seconds", 180):
+        if self.tick() - start >= self.cfg.get("turn_seconds", 1800):
             raise Stop(5, "deadline")
 
     async def catalog(self):

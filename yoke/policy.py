@@ -8,7 +8,7 @@ def _plugin(tool):
         return None
     if tool.name in ("read_file", "write_file"):
         return "files"
-    if tool.name == "shell":
+    if tool.name in ("shell","shell_network","pip_install") or tool.name.startswith("process_"):
         return "shell"
     if tool.name == "load_skill":
         return "skills"
@@ -34,6 +34,10 @@ class Policy:
         settings = session.cfg.get("terminal", {})
         if not isinstance(settings, dict):
             raise ValueError("Expected [terminal] configuration")
+        self.grants = set()
+        self.approval = session.cfg.get("shell",{}).get("approval","on-request")
+        if self.approval not in ("always","on-request","auto"):
+            raise ValueError("shell.approval must be always, on-request or auto")
         self.set_mode(settings.get("mode", "build"))
         self.set_sandbox(settings.get("sandbox", "workspace"))
         self.disabled_plugins = _disabled(settings, "disabled_plugins")
@@ -98,6 +102,21 @@ class Policy:
                 and tool.name in ("web_search", "web_fetch")
             )
         return tool.effect in ("read", "input", "write", "network", "screen")
+
+    def needs_approval(self, tool, args):
+        if tool.source == "builtin":
+            if tool.name == "process_poll":
+                return False
+            if tool.name == "shell" and self.approval != "always":
+                from .sandbox import git_query
+                command = args["command"]
+                if git_query(command) or command in self.grants:
+                    return False
+                if self.approval == "auto" and command in {
+                    "pytest", "pytest -q", "python -m pytest", "python -m pytest -q", "ruff check ."
+                }:
+                    return False
+        return tool.effect != "read"
 
     def visible_tools(self):
         return [t for t in (*self.session.tools, *self.session.external) if self.allows(t)]

@@ -97,17 +97,19 @@ async def authorize(session, tool, call, skip, meta):
     if session.verifier:
         session.verifier.before(name, args)
     resource = tool.prepare(**args) if tool.prepare else None
-    ask = tool.effect != "read"
+    ask = policy.needs_approval(tool,args) if policy else tool.effect != "read"
     session.emit("policy.decision", decision="ask" if ask else "allow", **meta)
     if ask:
         allowed = await session.approve(tool, args, resource)
-        session.emit("approval", allowed=allowed, **meta)
+        session.emit("approval", allowed=bool(allowed), **meta)
         if not allowed:
             raise ToolError("denied", "Permission required or refused")
         if policy:
             policy.check(name, tool)
         if tool.prepare and tool.prepare(**args) != resource:
             raise ToolError("denied", "Target changed")
+        if allowed == "session" and policy and tool.source == "builtin" and name == "shell" and policy.approval != "always":
+            policy.grants.add(args["command"])
     return args
 
 
@@ -130,7 +132,10 @@ async def dispatch(session, call, table, skip):
         except OSError:
             raise ToolError("audit_failure", "Failed to record action", True)
         started = True
-        async with asyncio.timeout(session.cfg.get("tool_seconds", 15)):
+        budget = session.cfg.get("tool_seconds", 15)
+        if tool.source=="builtin" and name in ("shell", "shell_network", "pip_install"):
+            budget = session.cfg.get("shell",{}).get("timeout",120)+5
+        async with asyncio.timeout(budget):
             data = await tool.handler(**args)
         # A locally indexed skill is bounded at load time and returned only once.
         skill = tool.source == "builtin" and name == "load_skill"

@@ -195,7 +195,8 @@ def approval(s, width, height):
 
 def progress(s, width):
     if s.get("approval"):
-        return row(width, ("warn", "  Y 仅本次    N / Enter / Esc 拒绝"))
+        extra = "    A 本会话相同命令" if s.get("reusable") else ""
+        return row(width, ("warn", "  Y 仅本次" + extra + "    N / Enter / Esc 拒绝"))
     if s.get("menu"):
         return row(width, ("muted", "  ↑↓ 选择   Enter 执行   Tab 补全   Esc 返回"))
     if s.get("busy"):
