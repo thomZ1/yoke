@@ -2,6 +2,21 @@
 
 Yoke 从 `~/.config/yoke/config.toml` 读取配置。修改后重新启动会话。`yoke doctor` 查看名称和配置，`yoke tools list` 会真正启动服务并协商工具目录。只有在确认命令、工作目录、环境和远端地址可信后才连接。工具白名单约束模型能发起的 RPC，子进程本身拥有启动用户的系统权限。
 
+## 无参数入口
+
+`yoke`、`yoke chat`、`yoke skills list`、`yoke tools list` 和 `yoke doctor` 在没有指定 --config 和 [imports.codex] 时读取用户的 Codex 配置。doctor 和技能清单不启动服务。聊天和工具清单实际启动已启用的兼容 MCP，每个自动发现服务启动超时上限 5 秒。服务启动本身会运行受信任的本机程序。自动发现的调用一律需要确认，模型不能自行把服务标为只读。源端禁用、工具名单和 Yoke 同名服务设置优先。关闭自动导入可在 `~/.config/yoke/config.toml` 加入
+
+```toml
+[imports.codex]
+enabled = false
+```
+
+技能取自 ~/.agents/skills、Codex 用户和系统 skills 目录，以及启用插件缓存中最新数字版本的 skills 目录。尊重技能路径禁用项。仅发送名称和描述，加载后才发正文。不会扫描项目内的 MCP 配置，也不会批量执行插件脚本或复制登录态。自动导入 node_repl 时不会转发宿主浏览器授权变量。批准 JS 等同于允许运行所显示的代码，请核对全部参数。
+
+启用统一电脑控制和浏览器插件时，Yoke 可以使用虚拟环境里已安装的 Playwright MCP，以独立 Chrome 配置启动。不会读取原用户的标签、登录态或插件私有管道。适配器安装位置为 `$VIRTUAL_ENV/browser/node_modules/@playwright/mcp/cli.js`，本次验证使用 0.0.88。新机器需具备 Node、Chrome 和该适配器。可用 `npm install --prefix "$VIRTUAL_ENV/browser" @playwright/mcp@0.0.88` 安装。仅开放导航、快照、点击、输入及关闭，每次操作单独确认。隔离浏览器配置不提供网络或系统隔离。
+
+以下示例为手工覆盖。显式声明 [imports.codex] 后按指定名单处理。
+
 ## 先验证只读 stdio
 
 下面的测试服务随项目提供。把 `/ABS/yoke` 替换为实际项目绝对路径。把表合并进配置文件，已有同名表时修改原表。

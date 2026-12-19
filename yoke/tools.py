@@ -54,17 +54,17 @@ def dump(obj):
     return json.dumps(obj, ensure_ascii=False, allow_nan=False)
 
 
-def output(cid, data):
+def output(cid, data, *, limit=8192):
     data = data.copy()
     image = data.pop("image", None)
     raw = dump(data).encode()
-    short = len(raw) > 8192 or data.get("truncated", False)
+    short = len(raw) > limit or data.get("truncated", False)
     text = raw.decode()
-    if len(raw) > 8192:
+    if len(raw) > limit:
         excerpt = data.get("text", text)
         size = data.get("original_bytes", len(excerpt.encode()))
-        while len(text.encode()) > 8192:
-            excerpt = excerpt[: min(7900, len(excerpt) * 9 // 10)]
+        while len(text.encode()) > limit:
+            excerpt = excerpt[: min(limit - 292, len(excerpt) * 9 // 10)]
             text = dump(dict(truncated=True, original_bytes=size, bytes=size, text=excerpt))
     if image:
         if len(image) > 1398200:
@@ -132,7 +132,9 @@ async def dispatch(session, call, table, skip):
         started = True
         async with asyncio.timeout(session.cfg.get("tool_seconds", 15)):
             data = await tool.handler(**args)
-        result, short = output(cid, dict(data, ok=True))
+        # A locally indexed skill is bounded at load time and returned only once.
+        skill = tool.source == "builtin" and name == "load_skill"
+        result, short = output(cid, dict(data, ok=True), limit=256 * 1024 if skill else 8192)
         if session.verifier:
             session.verifier.record(name, args, data)
         session.emit("tool.end", status="ok", truncated=short, duration=session.tick() - begin, **meta)

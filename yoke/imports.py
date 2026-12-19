@@ -1,12 +1,26 @@
-"""Opt-in discovery. An imported service supplies transport, never permission."""
+"""Read user-scoped Codex declarations. Explicit imports keep their narrower policy."""
 
 import os
+import re
 import shutil
+import sys
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
-# The local policy section owns tools, read_only, ask and required.
 _TRANSPORT = ("command", "args", "env", "env_vars", "cwd", "url", "bearer_token_env_var")
+_CUA = "unified-computer-use@openai-bundled"
+
+
+@dataclass(frozen=True)
+class Discover:
+    """Only constructed by automatic imports. Every discovered call requires approval."""
+
+    enabled: set[str] | None
+    disabled: set[str]
+
+    def allows(self, name):
+        return name not in self.disabled and (self.enabled is None or name in self.enabled)
 
 
 def _names(section, key):
@@ -16,7 +30,7 @@ def _names(section, key):
     return set(names)
 
 
-def _server(source, policy):
+def _server(source, policy, *, discovered=None):
     if source.get("enabled", True) is not True:
         raise ValueError("source disabled")
     if any(key in policy for key in _TRANSPORT):
@@ -24,32 +38,71 @@ def _server(source, policy):
     if "http_headers" in source or "env_http_headers" in source:
         raise ValueError("custom headers not supported")
 
-    tools = _names(policy, "tools") - _names(source, "disabled_tools")
-    if "enabled_tools" in source:
-        tools &= _names(source, "enabled_tools")
-    if not tools:
-        raise ValueError("no locally approved tools in source allowlist")
+    disabled = _names(source, "disabled_tools")
+    enabled = _names(source, "enabled_tools") if "enabled_tools" in source else None
+    if discovered is not None:
+        if discovered in ("node_repl", "cua_repl"):
+            disabled.add("turn_ended")
+        if enabled is not None and not enabled - disabled:
+            raise ValueError("all tools disabled")
+        policy = {"_discover": Discover(enabled, disabled)}
+    else:
+        tools = _names(policy, "tools") - disabled
+        if enabled is not None:
+            tools &= enabled
+        if not tools:
+            raise ValueError("no locally approved tools in source allowlist")
+        policy = {**policy, "tools": sorted(tools)}
 
     server = {key: source[key] for key in _TRANSPORT if key in source}
     if "command" in server:
         command = os.path.expanduser(server["command"])
         if "/" not in command:
             command = shutil.which(command)
+            if discovered is not None and command and Path(command).resolve().is_relative_to(Path.cwd()):
+                raise ValueError("refusing executable from current workspace")
         if not command or not os.path.isabs(command):
             raise ValueError("command must resolve to an absolute path")
         server["command"] = command
-    server["startup_seconds"] = source.get("startup_timeout_sec", 10)
-    return {**server, **policy, "tools": sorted(tools)}
+    timeout = source.get("startup_timeout_sec", 10)
+    server["startup_seconds"] = min(5, timeout) if discovered is not None else timeout
+    return {**server, **policy}
 
 
-def _skills(cfg, options, path, source):
+def _plugins(home, source):
+    """Pick one installed numeric version per enabled plugin, skipping cache links."""
+    cache = home / "plugins/cache"
+    for key, options in source.get("plugins", {}).items():
+        if not isinstance(options, dict) or options.get("enabled") is not True:
+            continue
+        if not re.fullmatch(r"[\w-]+@[\w-]+", key):
+            continue
+        name, market = key.split("@")
+        folder = cache / market / name
+        if not folder.is_dir() or folder.resolve() != folder:
+            continue
+        versions = {
+            tuple(map(int, p.name.split("."))): p
+            for p in folder.iterdir()
+            if re.fullmatch(r"\d+(\.\d+)*", p.name) and not p.is_symlink() and p.is_dir()
+        }
+        if versions:
+            yield key, versions[max(versions)]
+
+
+def _skills(cfg, options, path, source, plugins):
     disabled = {
         Path(rule["path"]).expanduser().absolute()
         for rule in source.get("skills", {}).get("config", [])
         if rule.get("enabled") is False and "path" in rule
     }
     roots = cfg.setdefault("skill_roots", ["~/.config/yoke/skills"])
-    for root in (path.parent / "skills", Path.home() / ".agents/skills"):
+    imported = [path.parent / "skills", Path.home() / ".agents/skills"]
+    if plugins is not None:
+        if not imported[0].is_symlink():
+            imported.append(path.parent / "skills/.system")
+        imported.extend(p / "skills" for p in plugins.values() if (p / "skills").is_dir())
+    for root in imported:
         root = root.absolute()
         roots.append(str(root))
         if "skill_allowlist" in options:
@@ -59,24 +112,90 @@ def _skills(cfg, options, path, source):
         else:
             continue
         cfg.setdefault("_skill_filters", {})[root] = {
-            name for name in names if root / name / "SKILL.md" not in disabled
+            name
+            for name in names
+            if root / name / "SKILL.md" not in disabled and root / name not in disabled
         }
 
 
-def apply_imports(cfg, warn):
+def _computer(cfg, plugins, sources):
+    """The bundled CUA bridge requires a live host turn. Use independent local adapters."""
+    if _CUA not in plugins or "computer" in cfg or "cua_repl" in sources or "cua_repl" in cfg["mcp"]:
+        return
+    cfg["_host_computer"] = True
+    if sys.platform == "darwin":
+        from importlib.util import find_spec
+
+        if all(find_spec(m) for m in ("Quartz", "AppKit", "PIL")):
+            cfg["computer"] = dict(enabled=True, app="TextEdit", local_apps=True)
+    if "browser" in sources or "browser" in cfg["mcp"] or "browser@openai-bundled" not in plugins:
+        return
+    # Only use an adapter installed into Yoke's own environment, never a project npm binary.
+    script = Path(sys.prefix).resolve() / "browser/node_modules/@playwright/mcp/cli.js"
+    node = shutil.which("node")
+    if not node or not Path(node).is_absolute() or not script.is_file() or script.resolve() != script:
+        return
+    if Path(node).resolve().is_relative_to(Path.cwd()):
+        return
+    tools = ["browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_close"]
+    cfg["mcp"]["browser"] = dict(
+        command=node,
+        args=[str(script), "--headless", "--isolated", "--browser", "chrome"],
+        cwd=str(script.parent),
+        tools=tools,
+        ask=tools,
+        startup_seconds=5,
+    )
+    cfg["_local_browser"] = True
+
+
+def _automatic_servers(cfg, source, plugins, warn):
+    servers = cfg.setdefault("mcp", {})
+    sources = source.get("mcp_servers", {})
+    _computer(cfg, plugins, sources)
+    for name, entry in sources.items():
+        if name in servers or not isinstance(entry, dict) or entry.get("enabled", True) is not True:
+            continue
+        try:
+            server = _server(entry, {}, discovered=name)
+            if name == "node_repl":
+                server["env_vars"] = [
+                    k
+                    for k in _names(entry, "env_vars")
+                    if k in os.environ and not k.startswith("BROWSER_USE_ACCESS_")
+                ]
+            servers[name] = server
+        except (TypeError, ValueError, RuntimeError):
+            warn(f"Skipping incompatible Codex MCP {name}")
+
+
+def apply_imports(cfg, warn, *, automatic=False):
     """Combine trusted user-scoped declarations without starting a process."""
-    options = cfg.get("imports", {}).get("codex", {})
-    if options.get("enabled") is not True:
+    imports = cfg.get("imports", {})
+    automatic = automatic and "codex" not in imports
+    options = imports.get("codex", {})
+    if not automatic and options.get("enabled") is not True:
         return
     home = Path(os.getenv("CODEX_HOME", Path.home() / ".codex"))
     path = Path(options.get("config", home / "config.toml")).expanduser()
     selected = _names(options, "mcp_allowlist") if options.get("import_mcp") is True else set()
     skills = options.get("import_skills") is True
-    if not selected and not skills:
+    if not automatic and not selected and not skills:
         return
-    source = tomllib.loads(path.read_text()) if path.exists() else {}
-    if skills:
-        _skills(cfg, options, path, source)
+    try:
+        if automatic and not path.is_absolute():
+            raise ValueError("Codex home must be absolute")
+        source = tomllib.loads(path.read_text()) if path.exists() else {}
+        plugins = dict(_plugins(path.parent, source)) if automatic else None
+        if automatic or skills:
+            _skills(cfg, options, path, source, plugins)
+        if automatic:
+            return _automatic_servers(cfg, source, plugins, warn)
+    except (ValueError, OSError, TypeError, AttributeError, RuntimeError):
+        if not automatic:
+            raise
+        warn("Cannot import Codex configuration")
+        return
     if not selected:
         return
     sources = source.get("mcp_servers", {})

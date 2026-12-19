@@ -53,7 +53,9 @@ class Events:
                     key = (row["session_id"], row.get("call_id"))
                     if row.get("effect") in ("input", "write") and row["type"] == "tool.start":
                         pending.add(key)
-                    elif row["type"] == "tool.end" and row["status"] != "unknown_effect":
+                    elif row["type"] == "tool.reviewed" or (
+                        row["type"] == "tool.end" and row["status"] != "unknown_effect"
+                    ):
                         pending.discard(key)
         if pending:
             (warning or warn)(f"Check {len(pending)} unresolved actions in {self.path} before retrying")
@@ -113,9 +115,12 @@ async def build(cfg, stack, skills, warning=warn):
     if cfg.get("web"):
         tools.extend(web_tools(cfg["web"]))
     if cfg.get("computer", {}).get("enabled"):
-        from .macos import computer_tools
+        from .macos import app_tools, computer_tools
 
-        tools.extend(computer_tools(cfg["computer"]))
+        if cfg["computer"].get("local_apps"):
+            tools.extend(app_tools())
+        if cfg["provider"] != "codex":
+            tools.extend(computer_tools(cfg["computer"]))
     if profile := cfg.get("profile"):
         from .desktop import desktop_tools
 
@@ -241,6 +246,7 @@ async def start(args):
                         skills=list(skills.index()),
                         mcp=list(cfg.get("mcp", {})),
                         search=cfg.get("web", {}).get("provider"),
+                        computer=cfg.get("computer", {}).get("app"),
                         docker=bool(shutil.which("docker")),
                     )
                 )

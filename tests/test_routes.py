@@ -16,7 +16,7 @@ def test_search_defaults_and_disable():
     config = dict(provider="chatgpt")
     configure_web(config, {}, pytest.fail)
     assert config["web"]["provider"] == "chatgpt"
-    assert "www.python.org" in config["web"]["fetch_hosts"]
+    assert config["web"]["_hosted_results"]
     for config, prefs in [
         (dict(provider="chatgpt"), dict(web_search="disabled")),
         (dict(provider="chatgpt", web=dict(enabled=False)), {}),
@@ -74,3 +74,49 @@ async def test_refuse_insecure_provider_url(monkeypatch, url):
     async with AsyncExitStack() as stack:
         with pytest.raises(ValueError, match="HTTPS"):
             await api_model(stack, cfg)
+
+
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("https://wow.blizzard.cn/news/24315820/index.html", True),
+        ("http://wow.blizzard.cn/", False),
+        ("https://127.0.0.1/", False),
+        ("https://intranet.local/", False),
+        ("https://localhost/", False),
+        ("https://wiki.internal/", False),
+        ("https://example.org:8888/", False),
+        ("https://user:pw@public.com/", False),
+    ],
+)
+async def test_hosted_fetch_uses_returned_https_only(url, expected):
+    from unittest.mock import AsyncMock
+
+    from yoke.tools import ToolError
+    from yoke.web import web_tools
+
+    model = Mock(
+        search="live",
+        lookup=AsyncMock(return_value=[dict(url=url, title="title")]),
+        extract=AsyncMock(return_value="ok"),
+    )
+    cfg = dict(provider="chatgpt")
+    configure_web(cfg, {}, pytest.fail)
+    cfg["web"]["_hosted"] = model
+    search, fetch = web_tools(cfg["web"])
+    rid = (await search.handler("query", 1))["results"][0]["id"]
+    with pytest.raises(ToolError):
+        await fetch.handler("forged")
+    if expected:
+        assert fetch.prepare(rid) == url
+        assert (await fetch.handler(rid))["text"] == "ok"
+        model.extract.assert_awaited_once_with(url)
+    else:
+        with pytest.raises(ToolError):
+            await fetch.handler(rid)
+        model.extract.assert_not_awaited()
+    cfg["web"]["fetch_hosts"] = ["www.python.org"]
+    search, fetch = web_tools(cfg["web"])
+    rid = (await search.handler("query", 1))["results"][0]["id"]
+    with pytest.raises(ToolError):
+        await fetch.handler(rid)

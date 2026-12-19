@@ -43,7 +43,13 @@ async def select_model(model, requested, prefs, cfg):
 def configure(args, auth, warn):
     path = args.config or Path.home() / ".config/yoke/config.toml"
     cfg = tomllib.loads(path.read_text()) if args.config or path.exists() else {}
-    apply_imports(cfg, warn)
+    auto = args.config is None and getattr(args, "command", None) in {
+        "chat",
+        "doctor",
+        "skills",
+        "tools",
+    }
+    apply_imports(cfg, warn, automatic=auto)
     requested = args.provider or cfg.get("provider") or cfg.get("default_provider")
     status = auth.status() if requested in (None, "chatgpt") else {}
     default_model = cfg.get("model") or os.getenv(cfg.get("model_env", "YOKE_MODEL"))
@@ -53,7 +59,13 @@ def configure(args, auth, warn):
     options = cfg.get("providers", {}).get(provider, {})
     if provider not in ("chatgpt", "codex", "openai", "deepseek") and not options:
         raise ValueError("Unknown provider")
-    prefs = preferences() if provider == "chatgpt" and cfg.get("inherit_codex_preferences", True) else {}
+    prefs = {}
+    if provider == "chatgpt" and cfg.get("inherit_codex_preferences", True):
+        try:
+            prefs = preferences()
+        except (OSError, tomllib.TOMLDecodeError):
+            warn("Cannot read Codex preferences. Inherited web access is off.")
+            prefs = {"web_search": "disabled"}
     model = args.model or options.get("model")
     if not model and provider in ("chatgpt", "openai"):
         model = default_model
@@ -89,7 +101,7 @@ def configure_web(cfg, prefs, warn):
     provider = cfg["provider"]
     disabled = prefs.get("web_search") == "disabled"
     if "web" not in cfg and provider == "chatgpt" and not disabled:
-        cfg["web"] = dict(provider="chatgpt", fetch_hosts=["www.python.org", "docs.python.org"])
+        cfg["web"] = dict(provider="chatgpt", _hosted_results=True)
     web = cfg.get("web", {})
     if not web or not web.get("enabled", True):
         cfg.pop("web", None)
@@ -134,7 +146,9 @@ async def connect(stack, cfg, auth, status, prefs):
                 raise ValueError("Unsupported Codex web mode")
             web["_hosted"] = codex
         if provider == "codex":
-            if cfg.get("profile") or cfg.get("computer", {}).get("enabled"):
+            if cfg.get("profile") or (
+                cfg.get("computer", {}).get("enabled") and not cfg.get("_host_computer")
+            ):
                 raise ValueError("Desktop images require a direct provider")
             codex.model = cfg["model"] or codex.model
             cfg["model"] = codex.model

@@ -201,3 +201,26 @@ async def test_status_only_stream_progress_never_publishes_partial_text(backend)
         await model([], [])
     assert len(updates) == 2 and "9" in updates[-1]
     assert "sensitive" not in str(updates)
+
+
+async def test_search_preserves_chinese_and_accepts_only_one_approved_query(backend):
+    model, requests, replies = backend
+    query = "魔兽世界 无限 中国区 现状 上线 2026 网易"
+    quoted = json.dumps(query, ensure_ascii=False)
+    row = dict(url="https://example.org/", title="公告", snippet="正文")
+    for queries in ([quoted], [query, "extra"], [query + " extra"], []):
+        replies.append(
+            stream(
+                dict(
+                    type="web_search_call",
+                    status="completed",
+                    action=dict(type="search", queries=queries),
+                    results=[row],
+                )
+            )
+        )
+    assert await model.lookup(query, 5) == [row]
+    assert json.loads(requests[0].content)["input"][-1]["content"] == query
+    for _ in range(3):
+        with pytest.raises(ToolError, match="matching search"):
+            await model.lookup(query, 5)

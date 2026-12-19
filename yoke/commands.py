@@ -27,7 +27,7 @@ ALIASES = {
     "quit": "exit",
     "clear": "new",
 }
-MODES = {"build": "执行任务 · 受工具沙箱限制", "plan": "只读分析 · 先给计划"}
+MODES = {"build": "执行任务 · 受工具沙箱限制", "plan": "只读分析 · 工作区下联网逐次确认"}
 PERMISSIONS = {
     "workspace": "工作区 · 写入、联网和操作需逐次确认",
     "read-only": "只读 · 包括已授权只读的 MCP 工具",
@@ -194,10 +194,22 @@ async def execute(ui, text):
         )
     elif name == "status":
         cfg = s.cfg
+        visible = {t.name for t in policy.visible_tools()}
+        search = "逐次确认" if "web_search" in visible else "不可用"
+        computer = ""
+        if cfg.get("_host_computer"):
+            backends = []
+            if "computer_app_status" in visible:
+                backends.append("macOS 应用与文本编辑")
+            if "mcp__browser__browser_navigate" in visible:
+                backends.append("隔离 Chrome")
+            computer = (
+                "\n电脑控制 · " + (" / ".join(backends) or "当前不可用") + " · 宿主专用连接无法继承"
+            )
         ui.note(
             f"{cfg['provider']} · {cfg['model']} · {cfg.get('session') or '临时会话'}\n"
             f"{cfg['workspace']}\n{policy.mode} · {policy.sandbox} · 工具级限制，MCP 进程独立运行\n"
-            f"{len(policy.visible_tools())} 工具 · {len(policy.servers())} MCP · {len(s.skills.index())} 技能"
+            f"{len(policy.visible_tools())} 工具 · {len(policy.servers())} MCP · {len(s.skills.index())} 技能 · 网页检索 {search}{computer}"
         )
     else:
         ui.warn("未知命令 · 输入 / 查看可用命令")
