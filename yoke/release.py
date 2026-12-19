@@ -2,8 +2,11 @@
 import json
 import re
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from .core import ToolError
+
+ROW = re.compile(r'v?(\d+\.\d+\.\d+)[ \t]+(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))')
 
 
 class Release:
@@ -12,9 +15,9 @@ class Release:
 
     def reset(self, day):
         self.day = day
-        self.current = None
-        self.project = self.registered = self.line = self.saved = self.confirmed = None
-        self.results = set()
+        self.current = self.project = self.registered = None
+        self.line = self.saved = self.confirmed = self.latest = None
+        self.results = {}
 
     def before(self, name, args):
         if name == 'write_file':
@@ -27,21 +30,42 @@ class Release:
             if args.get('target')=='save' and self.current!=self.line:
                 raise ToolError('denied','Check draft before saving')
 
+    def page(self, rid, data):
+        url = self.results.get(rid)
+        if not url or url != data['url'] or data.get('id',rid)!=rid:
+            return
+        path = urlsplit(url).path.rstrip('/').casefold()
+        lines = [line.strip() for line in data['text'].splitlines() if line.strip()]
+        header = f'{self.project.casefold()} stable'
+        if path not in (f'/{self.project.casefold()}/stable', '/downloads') or not lines:
+            return
+        if (path=='/downloads' or not ROW.fullmatch(lines[0])) and lines[0].casefold()!=header:
+            return
+        for line in lines:
+            if match := ROW.fullmatch(line):
+                version, stamp = match.groups()
+                try:
+                    dt = datetime.fromisoformat(stamp)
+                except ValueError:
+                    continue
+                if str(dt.astimezone(self.zone).date())==self.day and (not self.latest or dt>self.latest):
+                    self.latest = dt
+                    self.line = ' | '.join([self.day,self.project,self.registered,version,url])
+
     def record(self,name,args,data):
         if name=='read_file' and args['path']=='project.json':
+            self.project = self.registered = self.line = self.latest = None
+            self.results.clear()
             self.project = json.loads(data['text'])['project']
-            self.registered = self.line = None
         elif name=='mcp__inventory__get_version':
+            self.registered = self.line = self.latest = None
             row = data['structuredContent']
             if self.project and self.project==args['project']==row['project']:
                 self.registered = row['version']
-                self.line = None
         elif name=='web_search':
-            self.results.update(r['id'] for r in data['results'])
-        elif name=='web_fetch' and self.registered and args['result_id'] in self.results:
-            for version,stamp in re.findall(r'(?<![\w.-])v?(\d+\.\d+\.\d+)[ \t]+(\d{4}-\d\d-\d\dT[\d:]+(?:Z|[+-]\d\d:\d\d))',data['text']):
-                if str(datetime.fromisoformat(stamp).astimezone(self.zone).date())==self.day:
-                    self.line = ' | '.join([self.day,self.project,self.registered,version,data['url']])
+            self.results.update((r['id'],r['url']) for r in data['results'])
+        elif name=='web_fetch' and self.registered:
+            self.page(args['result_id'],data)
         elif name.startswith('desktop_'):
             self.current = data['text']
             if args.get('target')=='save':

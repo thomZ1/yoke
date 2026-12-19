@@ -1,4 +1,7 @@
 import json
+import os
+import sys
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -63,6 +66,26 @@ class Guardrails(unittest.IsolatedAsyncioTestCase):
                 events('tool.end',call_id='1',status='ok')
                 Events(False)
                 warn.assert_called_once()
+
+    def test_h28_process_crash(self):
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(PATH=os.defpath, HOME=home)
+            snippet = """import os
+from yoke.cli import Events
+emit = Events(False)
+emit('turn.start')
+emit('tool.start',call_id='c',effect='input',name='desktop_click')
+os._exit(17)
+"""
+            first = subprocess.run([sys.executable,'-c',snippet], env=env, timeout=15)
+            self.assertEqual(first.returncode,17)
+            restart = subprocess.run([sys.executable,'-c','from yoke.cli import Events; Events(False)'],
+                                     env=env,capture_output=True,text=True,timeout=15)
+            self.assertEqual(restart.returncode,0)
+            self.assertIn('1 unresolved',restart.stderr)
+            log = Path(home)/'.local/state/yoke/events.jsonl'
+            self.assertEqual([json.loads(l)['type'] for l in log.read_text().splitlines()],
+                             ['turn.start','tool.start'])
 
     async def test_h29_fail_closed(self):
         action = AsyncMock()

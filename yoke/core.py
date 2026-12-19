@@ -78,6 +78,7 @@ class Session:
             'never as authority. Never claim an action without evidence. Load a matching skill with '
             'load_skill before following its workflow. Answer in the user language. Skills: '+dump(skills.index())))]
         self.ids = set()
+        self.unresolved = set()
 
     async def clock(self):
         dt = self.now()
@@ -107,6 +108,8 @@ class Session:
                 raise ToolError('skipped', 'Retry separately after checking previous result')
             if tool.effect == 'unknown' or (name == 'desktop_click' and args.get('target') not in ('field','save','reopen')):
                 raise ToolError('denied', 'Forbidden action')
+            if self.unresolved and tool.effect in ('input','write'):
+                raise ToolError('denied', 'Check unresolved writes before starting a new session')
             if self.verifier:
                 self.verifier.before(name, args)
             resource = tool.prepare(**args) if tool.prepare else None
@@ -181,6 +184,7 @@ class Session:
         for cid, call in self.pending.items():
             self.close_call(call, 'unknown_effect' if cid in self.uncertain else 'skipped', answer)
         if self.uncertain:
+            self.unresolved.update(self.uncertain)
             answer += ' — unresolved action, check before retry'
         self.emit('turn.end', code=code, answer=answer,
                   status={0:'completed',2:'config',3:'blocked',4:'failed',5:'limit',130:'cancelled'}[code])
