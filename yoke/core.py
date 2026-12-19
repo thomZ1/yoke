@@ -66,6 +66,8 @@ class Session:
                 "Use process_start and process_poll for long jobs, pip_install for pinned wheels and shell_network for approved GETs. "
                 "Respect sandbox denials. Never switch tools to bypass restrictions. "
             )
+        if any(name.endswith("__browser_snapshot") for name in available):
+            rules += "After browser navigation, use browser_snapshot if the requested page content is missing. "
         if "web_search" in available:
             rules += (
                 "For current events, ambiguous product names, versions or explicit lookup requests, "

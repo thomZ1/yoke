@@ -7,7 +7,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .codex import preferences
-from .imports import apply_imports, local_devices
+from .effort import effort_value
+from .imports import apply_imports, configure_mcp, local_devices
 from .providers import api_model, choose_provider
 
 
@@ -31,9 +32,9 @@ async def select_model(model, requested, prefs, cfg):
         raise ValueError("Model unavailable for this account. Run yoke models.")
     preferred = prefs.get("model")
     slug = requested or (preferred if preferred in slugs else models[0]["slug"])
-    effort = cfg.get("model_reasoning_effort") or (
-        prefs.get("model_reasoning_effort") if slug == preferred else None
-    )
+    inherited = prefs.get("model_reasoning_effort") if slug == preferred else None
+    effort = effort_value(cfg, inherited)
+    cfg["model_reasoning_effort"] = effort or "default"
     model.select(slug, effort)
     cfg["_catalog"] = [row["slug"] for row in models]
     if not cfg.get("_interactive"):
@@ -51,6 +52,7 @@ def configuration(path=None):
 def route_config(args):
     """Resolve model options without opening credentials, adapters or network connections."""
     cfg = configuration(getattr(args, "config", None))
+    configure_mcp(cfg)
     standalone = getattr(args, "standalone", False) or cfg.get("standalone", False)
     if not isinstance(standalone, bool):
         raise ValueError("standalone must be a boolean")
@@ -134,6 +136,9 @@ def configure(args, auth, warn):
         cfg.setdefault("context", {})["window_tokens"] = options["window_tokens"]
     if "model_reasoning_effort" in options:
         cfg["model_reasoning_effort"] = options["model_reasoning_effort"]
+    if getattr(args, "effort", None) is not None:
+        cfg["model_reasoning_effort"] = args.effort
+    effort_value(cfg)  # Reject invalid CLI/config values before opening external services.
     for key in ("mode", "sandbox"):
         if value := getattr(args, key, None):
             cfg.setdefault("terminal", {})[key] = value
@@ -151,8 +156,15 @@ def configure_web(cfg, prefs, warn):
         cfg.pop("web", None)
         return
     search = web.setdefault("provider", "brave")
-    if search not in ("codex", "chatgpt", "brave"):
+    if search not in ("codex", "chatgpt", "responses", "brave"):
         raise ValueError("Unknown web provider")
+    if search == "responses":
+        options = cfg.get("providers", {}).get(provider, {})
+        if provider in ("codex", "chatgpt") or options.get("protocol", "responses") != "responses":
+            warn("Responses search inactive on this provider.")
+            cfg.pop("web")
+            return
+        web["_hosted_results"] = True
     if search == "chatgpt" and provider != "chatgpt":
         warn("ChatGPT search inactive on this provider.")
         cfg.pop("web")
@@ -161,7 +173,7 @@ def configure_web(cfg, prefs, warn):
         raise ValueError('Use web.provider="chatgpt" for direct search.')
     if search == "chatgpt" and disabled:
         raise ValueError("Inherited web search is disabled")
-    if search in ("codex", "chatgpt"):
+    if search in ("codex", "chatgpt", "responses"):
         cfg.setdefault("tool_seconds", 90)
 
 
@@ -198,6 +210,13 @@ async def connect(stack, cfg, auth, status, prefs):
             ):
                 raise ValueError("Desktop images require a direct provider")
             codex.model = cfg["model"] or codex.model
+            codex.effort = effort_value(cfg, codex.effort)
+            cfg["model_reasoning_effort"] = codex.effort or "default"
             cfg["model"] = codex.model
             return codex
-    return await api_model(stack, cfg)
+    model = await api_model(stack, cfg)
+    if web.get("provider") == "responses" and web.get("enabled", True):
+        from .chatgpt import HostedSearch
+
+        web["_hosted"] = HostedSearch(model)
+    return model

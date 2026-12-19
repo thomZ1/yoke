@@ -100,7 +100,8 @@ def welcome(s, width, height):
         lines.append([])
     if width >= 55 and height >= 5:
         shortcuts = [
-            ("/model", "切换模型", "/plugins", "插件管理"),
+            ("/model", "切换模型", "/effort", "思考强度"),
+            ("/provider", "模型服务", "/plugins", "插件管理"),
             ("/permissions", "权限沙箱", "/mcp", "连接管理"),
             ("/context", "查看用量", "/settings", "偏好设置"),
         ]
@@ -262,7 +263,19 @@ def footer(state, width):
         keys = "   Esc 中断  "
     else:
         keys = "   Tab 切模式   / 命令  " if width >= 64 else "  Tab  / "
-    model = fit(model, max(0, width - cells(badge + sandbox + budget + keys) - 5))
+    effort = " · " + state["effort"] if state.get("effort") else ""
+    provider = state.get("provider") or ""
+    full = f"{provider} / {model}" if provider else model
+    room = width - cells(badge + sandbox + budget + keys) - 4
+    if cells(full + effort) > room:
+        budget = f"  {percent}%"
+        if "Tab" in keys and width >= 64:
+            keys = "  Tab 切模式  / "
+        room = width - cells(badge + sandbox + budget + keys) - 4
+    if room < cells(effort) + 5:
+        effort = ""
+    label = full if cells(full + effort) <= room else model
+    model = fit(label, room - cells(effort)) + effort
     gap = " " * max(0, width - cells(badge + model + sandbox + budget + keys) - 4)
     return row(
         width,
