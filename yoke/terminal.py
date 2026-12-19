@@ -133,6 +133,9 @@ class Terminal:
         elif kind == "tool.end":
             ok = row["status"] == "ok"
             suffix = f"完成 {row['duration']:.2f}s" if ok else row["status"]
+            if "exit_code" in row:
+                ok = row["exit_code"] == 0
+                suffix = f"退出码 {row['exit_code']} · {row['duration']:.2f}s"
             self.note(f"{row['name']}  ·  {suffix}", "ok" if ok else "error")
         elif kind == "context.compact":
             self.note(f"压缩上下文 · {row['before_bytes']:,} → {row['after_bytes']:,} B")

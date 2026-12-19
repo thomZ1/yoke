@@ -59,6 +59,12 @@ class Session:
                 "When asked about a workspace file, call read_file first. Never infer contents from the name. "
                 "If asked for exact text only, output the text verbatim without explanation or Markdown. "
             )
+        if "shell" in available:
+            rules += (
+                "For coding tasks use shell for workspace edits and tests. Keep commands short. "
+                "Check exit_code and diagnostics, fix failures and rerun before claiming success. "
+                "Respect sandbox denials. Never switch tools to bypass restrictions. "
+            )
         if "web_search" in available:
             rules += (
                 "For current events, ambiguous product names, versions or explicit lookup requests, "

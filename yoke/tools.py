@@ -137,6 +137,8 @@ async def dispatch(session, call, table, skip):
         result, short = output(cid, dict(data, ok=True), limit=256 * 1024 if skill else 8192)
         if session.verifier:
             session.verifier.record(name, args, data)
+        if tool.source == "builtin" and name == "shell":
+            meta["exit_code"] = data["exit_code"]
         session.emit("tool.end", status="ok", truncated=short, duration=session.tick() - begin, **meta)
         session.history.append(result)
         session.pending.pop(cid, None)
@@ -161,6 +163,8 @@ async def dispatch(session, call, table, skip):
         if code == "missing_key":
             raise Stop(2, code)
         if code == "denied":
+            if started and name == "shell" and tool.source == "builtin":
+                raise Stop(3, f"{code} · {error}")
             if started and name.startswith("computer_ax_") and tool.source == "builtin":
                 raise Stop(3, f"{code} · {error} · yoke doctor")
             raise Stop(3, code)
