@@ -1,4 +1,4 @@
-"""Trusted stdio MCP servers. A declaration binds one session and list generation."""
+"""Trusted stdio or Streamable HTTP servers, one session per declaration."""
 
 import asyncio
 import os
@@ -8,10 +8,12 @@ from collections.abc import Callable
 from contextlib import AsyncExitStack
 from pathlib import Path
 
+import httpx
 from anyio import BrokenResourceError, ClosedResourceError, EndOfStream
 from jsonschema import Draft202012Validator, SchemaError
 from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import McpError
 
 from .core import Tool, ToolError
@@ -28,13 +30,46 @@ def _strings(config, key):
     return items
 
 
+def _stdio(config, stack):
+    command = Path(config["command"]).expanduser()
+    cwd = Path(config.get("cwd", command.parent)).expanduser()
+    if not command.is_absolute() or not cwd.is_absolute():
+        raise _StartupError("command and cwd must be absolute")
+    env = {key: os.environ[key] for key in _strings(config, "env_vars")}
+    env.update(config.get("env", {}))
+    params = StdioServerParameters(command=str(command), args=_strings(config, "args"), cwd=cwd, env=env)
+    stderr = stack.enter_context(open(os.devnull, "w"))
+    return stdio_client(params, errlog=stderr)
+
+
+async def _http(config, stack):
+    url = httpx.URL(config["url"])
+    local = url.scheme == "http" and url.host in ("localhost", "127.0.0.1", "::1")
+    if not url.host or url.userinfo or url.query or url.fragment or not (local or url.scheme == "https"):
+        raise _StartupError("use HTTPS or loopback HTTP without credentials, query or fragment")
+    headers = {}
+    if "bearer_token_env_var" in config:
+        token = os.getenv(config["bearer_token_env_var"])
+        if not token or not token.isprintable() or not token.isascii() or " " in token:
+            raise _StartupError("missing or invalid bearer token")
+        headers["Authorization"] = "Bearer " + token
+    client = await stack.enter_async_context(
+        httpx.AsyncClient(headers=headers, timeout=httpx.Timeout(10, read=300), trust_env=False)
+    )
+    return streamable_http_client(str(url), http_client=client)
+
+
 def _local(schema):
     if isinstance(schema, list):
         return all(map(_local, schema))
     if isinstance(schema, dict):
         return all(
-            (key not in ("$ref", "$dynamicRef", "$recursiveRef") or
-             isinstance(value, str) and value.startswith("#")) and _local(value)
+            (
+                key not in ("$ref", "$dynamicRef", "$recursiveRef")
+                or isinstance(value, str)
+                and value.startswith("#")
+            )
+            and _local(value)
             for key, value in schema.items()
         )
     return True
@@ -47,8 +82,10 @@ def _normalize(result, terminal):
     for block in result.content:
         if block.type == "text":
             data["content"].append({"type": "text", "text": block.text})
-        elif block.type == "image" and "image" not in data and block.mimeType in (
-            "image/png", "image/jpeg", "image/webp"
+        elif (
+            block.type == "image"
+            and "image" not in data
+            and block.mimeType in ("image/png", "image/jpeg", "image/webp")
         ):
             data["image"] = f"data:{block.mimeType};base64,{block.data}"
             data["content"].append({"type": "image", "mimeType": block.mimeType})
@@ -63,6 +100,9 @@ class _Server:
         self.warn = warn
         self.allowed = set(_strings(config, "tools"))
         self.read = set(_strings(config, "read_only"))
+        self.ask = set(_strings(config, "ask"))
+        if self.read & self.ask:
+            raise _StartupError("read_only and ask must not overlap")
         self.timeout = float(config.get("startup_seconds", 10))
         self.generation = 0
         self.loaded = -1
@@ -73,16 +113,14 @@ class _Server:
             self.generation += 1
 
     async def connect(self, config, stack):
-        command = Path(config["command"])
-        if not command.is_absolute() or not self.allowed or not 0 < self.timeout <= 120:
+        if not self.allowed or not 0 < self.timeout <= 120:
             raise _StartupError("invalid MCP configuration")
-        params = StdioServerParameters(
-            command=str(command), args=_strings(config, "args"), cwd=str(command.parent)
-        )
-        stderr = stack.enter_context(open(os.devnull, "w"))
-        streams = await stack.enter_async_context(stdio_client(params, errlog=stderr))
+        if ("command" in config) == ("url" in config):
+            raise _StartupError("configure exactly one of command or url")
+        transport = await _http(config, stack) if "url" in config else _stdio(config, stack)
+        reader, writer, *_ = await stack.enter_async_context(transport)
         self.session = await stack.enter_async_context(
-            ClientSession(*streams, message_handler=self.message)
+            ClientSession(reader, writer, message_handler=self.message)
         )
         try:
             info = await self.session.initialize()
@@ -117,8 +155,11 @@ class _Server:
                 Draft202012Validator.check_schema(schema)
                 if item.outputSchema is not None:
                     Draft202012Validator.check_schema(item.outputSchema)
-                if (schema.get("type") != "object" or not item.name
-                        or not _local([schema, item.outputSchema])):
+                if (
+                    schema.get("type") != "object"
+                    or not item.name
+                    or not _local([schema, item.outputSchema])
+                ):
                     raise ValueError
             except (SchemaError, ValueError):
                 self.warn(f"MCP {self.name}: incompatible schema for {item.name!r}")
@@ -129,7 +170,9 @@ class _Server:
     def bind(self, item, generation):
         name = re.sub(r"[^a-zA-Z0-9_-]", "_", f"mcp__{self.name}__{item.name}")[:64]
         effect = "read" if item.name in self.read else "unknown"
-        terminal = effect == "unknown"
+        if item.name in self.ask:
+            effect = "input"
+        terminal = effect != "read"
 
         async def call(**kwargs):
             if generation != self.generation:
@@ -145,8 +188,14 @@ class _Server:
                 raise ToolError("mcp_protocol", "Invalid MCP response", terminal=terminal) from None
             return _normalize(result, terminal)
 
-        return Tool(name, item.description or item.name, item.inputSchema, effect, call,
-                    source=f"mcp:{self.name}")
+        return Tool(
+            name,
+            item.description or item.name,
+            item.inputSchema,
+            effect,
+            call,
+            source=f"mcp:{self.name}",
+        )
 
 
 class _Catalog(list):
@@ -175,6 +224,8 @@ class _Catalog(list):
 async def mcp_tools(config: dict, stack: AsyncExitStack, warn: Callable[[str], None]) -> list[Tool]:
     catalog = _Catalog(warn)
     for name, options in config.items():
+        if isinstance(options, dict) and options.get("enabled", True) is not True:
+            continue
         resources = AsyncExitStack()
         try:
             server = _Server(name, options, warn)
