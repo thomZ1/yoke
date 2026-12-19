@@ -125,3 +125,17 @@ def test_reject_other_executable_and_ambiguous_windows(monkeypatch):
         macos._window()
     quartz.CGWindowListCopyWindowInfo.return_value = [row, dict(row, pid=77)]
     assert macos._window() == WINDOW
+
+
+async def test_system_app_launch_is_scoped_and_rechecked(monkeypatch):
+    status, launch = macos.app_tools()
+    running = Mock(side_effect=[False, False, True, True])
+    monkeypatch.setattr(macos, "_running", running)
+    process = Mock()
+    monkeypatch.setattr(macos.subprocess, "run", process)
+    assert not (await status.handler("Calculator"))["running"]
+    with pytest.raises(ToolError):
+        await launch.handler("Terminal")
+    assert (await launch.handler("Calculator"))["running"]
+    assert process.call_args.args == (["/usr/bin/open", "-g", "/System/Applications/Calculator.app"],)
+    assert status.effect == "screen" and launch.effect == "input"

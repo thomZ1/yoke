@@ -70,6 +70,12 @@ class Policy:
         return name not in self.disabled_mcp
 
     def allows(self, tool):
+        if (
+            tool.source == "mcp:browser"
+            and self.session.cfg.get("_local_browser")
+            and "computer" in self.disabled_plugins
+        ):
+            return False
         if _plugin(tool) in self.disabled_plugins:
             return False
         if tool.source.startswith("mcp:") and tool.source[4:] in self.disabled_mcp:
@@ -80,8 +86,15 @@ class Policy:
                 and tool.effect == "read"
                 and tool.name in ("clock_now", "read_file", "load_skill")
             )
-        if self.mode == "plan" or self.sandbox == "read-only":
+        if self.sandbox == "read-only":
             return tool.effect == "read"
+        if self.mode == "plan":
+            # Research is allowed with individual approval. Never admit arbitrary network tools.
+            return tool.effect == "read" or (
+                tool.effect == "network"
+                and _plugin(tool) == "web"
+                and tool.name in ("web_search", "web_fetch")
+            )
         return tool.effect in ("read", "input", "write", "network", "screen")
 
     def visible_tools(self):

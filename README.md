@@ -25,6 +25,10 @@ yoke chat --mode plan --sandbox read-only
 yoke chat --plain      # 保留行式输入
 ```
 
+直接运行 `yoke`，输入 `/status` 检查实际工具，输入 `/model chatgpt gpt-6.1-terra` 切换模型。默认交互会读取个人 Codex 配置并启动兼容的已启用 MCP。自动发现的服务每次调用均需批准。可通过 `[imports.codex]` 下的 `enabled = false` 关闭。使用显式 `--config` 或 `yoke run` 时保留独立配置。参见[无参数启动与真实任务实测](docs/06-default.md)。
+
+Plan 与 Build 在 workspace 下均支持审批联网，确认搜索词和打开的页面后分别按 Y。read-only 和 strict 继续隐藏联网工具。电脑操作需切至 Build。终端使用原生背景，无需调整系统主题。
+
 首次使用默认模型先运行 `yoke login`。全屏工作台显示当前工作区、模型、模式、工具和上下文用量。执行时显示当前步骤、工具名、审批、耗时及结果。输入 `/` 或按 Ctrl+P 打开命令面板。↑↓ 选择，Enter 执行。Tab 在正文切换 Build / Plan，在菜单补全。Esc 关闭面板或中断当前任务。写入等审批只接受 Y 单次授权。Ctrl+D 或 /exit 退出。
 
 - `/model` 切换模型，`/permissions` 选择工具级沙箱，`/plugins` 管理内置工具组，`/mcp` 切换已连接服务的工具可见性。权限范围详见[工具限制](docs/terminal-policy.md)，不提供进程级隔离。
@@ -34,7 +38,7 @@ yoke chat --plain      # 保留行式输入
 ### 从最小循环到真实任务
 
 1. 离线运行 `python examples/minimal.py`。这个[短样板](examples/minimal.py)只替换模型决策，实际执行工具和回填。终端显示两次 model.request 和一次 inventory，最终版本应为 1.4.2。
-2. 已登录后直接执行 `yoke chat`。默认 ChatGPT 路由提供读写、时间、Skill 加载和需审批的检索。输入 `/tools` 查看当前目录，`/skills` 和 `/mcp` 查看可用扩展。
+2. 已登录后直接执行 `yoke` 或 `yoke chat`。默认 ChatGPT 路由提供读写、时间、Skill 加载和需审批的检索。输入 `/tools` 查看当前目录，`/skills` 和 `/mcp` 查看可用扩展。
 3. 下列[配置生成器](examples/demo_config.py)会填入当前项目路径。示例配置单独存放，不改用户设置。进入 chat 后输入“加载 registry-check 查当前项目的登记版本”，应观察到 Skill、文件与真实本地 MCP 调用，结果为 Orchid 1.4.2。
 
 ```sh
@@ -46,9 +50,9 @@ yoke chat --config .venv/example.toml --workspace examples
 |---|---|
 | 换成 DeepSeek 或自定义兼容服务 | 设置 DEEPSEEK_API_KEY 后使用 `yoke chat --provider deepseek`。用 `/model` 查看，`/model chatgpt` 开始新会话。详见[模型接入](docs/providers.md)。 |
 | 管理长对话 | 用 `/context` 查看估算值，`/compact` 整理历史。`yoke chat --session study` 在相同目录和路由保存与恢复明文历史。详见[上下文](docs/context.md)。 |
-| 导入 Codex MCP、Skill 或连接 HTTP 服务 | [按名称选择并配置权限](docs/mcp.md)。默认不启动外部服务，不复制宿主插件。 |
+| 导入 Codex MCP、Skill 或连接 HTTP 服务 | [按名称选择并配置权限](docs/mcp.md)。默认交互入口会连接用户已启用的兼容 MCP，并逐次确认调用。 |
 | 可控浏览器 | 按[隔离浏览器说明](docs/mcp.md#隔离浏览器)安装依赖，执行 `python examples/demo_config.py --browser > .venv/browser.toml`，再执行 `yoke chat --config .venv/browser.toml --workspace examples`。 |
-| Mac 桌面 | 仅支持[单个 TextEdit 窗口](docs/macos.md)，默认关闭，需显式配置并单次批准。 |
+| Mac 桌面 | [受限应用控制和 TextEdit](docs/macos.md)，每次操作单独确认。 |
 
 ### 默认使用 ChatGPT 套餐直连
 
@@ -62,7 +66,7 @@ yoke chat --workspace examples
 python examples/chatgpt_demo.py
 ```
 
-最后一条使用临时工作区和测试库存服务。核对搜索词和目标 URL 后分别输入 `y`，末尾应显示 `Verified: load_skill → read_file → mcp__inventory__get_version → web_search → web_fetch`。这条演示自带检索配置。未配置 [web] 时，ChatGPT 直连默认注册搜索和网页读取，打开页面限定 www.python.org 和 docs.python.org。设 [web] 下 enabled = false 可关闭。要修改许可域名，可在 `~/.config/yoke/config.toml` 合并以下配置。顶层配置请写在首个表头之前。
+最后一条使用临时工作区和测试库存服务。核对搜索词和目标 URL 后分别输入 `y`，末尾应显示 `Verified: load_skill → read_file → mcp__inventory__get_version → web_search → web_fetch`。这条演示自带检索配置。未配置 [web] 时，ChatGPT 直连默认注册搜索和网页读取，可逐次确认打开当次会话搜索返回的公开 HTTPS 域名页面。设 [web] 下 enabled = false 可关闭。要修改许可域名，可在 `~/.config/yoke/config.toml` 合并以下配置。顶层配置请写在首个表头之前。
 
 ```toml
 provider = "chatgpt"
@@ -103,7 +107,7 @@ fetch_hosts = ["www.python.org"]
 ```
 
 - [适配器](yoke/codex.py)从本机 Codex 的 config.toml 选择模型和推理档位，通过 [codex exec](https://developers.openai.com/codex/noninteractive/) 使用现有登录。默认沿用 web_search 模式，未配置时取 cached。明确禁用时不能由 Yoke 打开。当前支持内置 OpenAI 提供方，未加载 Codex profile 和自定义网关。
-- 每次决策启动独立的临时只读进程，使用结构化输出选择一个 Yoke 工具。Yoke 负责校验、审批、调用及结果回填。只传入当前会话和已注册工具的描述，不读取 auth.json，不自动导入 Codex 的 MCP、插件或个人 Skill。每步均有 CLI 启动开销，适合小任务。模型可见输入会发送给 Codex 服务。
+- 每次决策启动独立的临时只读进程，使用结构化输出选择一个 Yoke 工具。Yoke 负责校验、审批、调用及结果回填。只传入当前会话和已注册工具的描述，子进程不从 Codex 配置加载工具。交互入口的工具目录由 Yoke 统一提供。每步均有 CLI 启动开销，适合小任务。模型可见输入会发送给 Codex 服务。
 - web_search 使用实际搜索事件，web_fetch 校验打开事件与 URL 后返回模型提取摘要，标记为 model_summary。许可域控制 Yoke 提交给托管服务的 URL，无法约束远端检索服务内部网络。没有原始 HTML 时禁用依赖原文的 release-check 验收器。桌面图像仍使用 Responses 后端。
 - 实测版本为 codex-cli 0.179.0-alpha.5.1。运行 `YOKE_CODEX_TEST=1 YOKE_CODEX_SEARCH_TEST=1 python -m pytest -q -s tests/test_codex_live.py` 可单独复测随机登记任务和官网检索。
 
@@ -150,7 +154,7 @@ app = "DraftPad"
 transport = "isolated-worker"
 ```
 
-- Skill 目录采用 `<name>/SKILL.md`。默认扫描 ~/.config/yoke/skills。自动路径先给模型索引，显式 `--skill 名称` 在第一步前加载。参考[示例](examples/skills/release-check/SKILL.md)。
+- Skill 目录采用 `<name>/SKILL.md`。扫描 ~/.config/yoke/skills。默认交互入口还发现本机已启用的 Codex 技能。自动路径先给模型索引，显式 `--skill 名称` 在第一步前加载。参考[示例](examples/skills/release-check/SKILL.md)。
 - MCP 支持本地 stdio 和 Streamable HTTP。只读工具可自动调用，ask 列表中的工具逐次确认，未分类的工具拒绝执行。示例 inventory 是测试服务，返回演示版本号。
 - 上例的 [web] 未指定提供方，使用 Brave Search API 密钥。web_fetch 只接受搜索返回的结果 ID，目标必须使用 HTTPS、匹配许可域名并解析为公网地址。直接下载原文时拒绝代理重写的非公网地址和重定向。
 - `--desktop lab` 仅在具备图像能力的模型、Docker 与本地测试镜像同时可用时使用。通过 Tk 控件事件操作隔离的 DraftPad，支持可打印 ASCII。不会控制 Mac 的其他应用。写入结果不确定时，该会话仍可观察，禁止再次输入和写文件。应先核查实际结果，再按需开始新会话。默认导出新草稿到 ~/.local/state/yoke/drafts/。

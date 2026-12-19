@@ -176,3 +176,58 @@ def computer_tools(config):
         input_tool("type", "Type up to 200 printable characters in TextEdit.", text=str),
         input_tool("key", "Press Tab, Left, Right, Up or Down.", key=str),
     ]
+
+
+_APPS = {"Calculator": "com.apple.calculator", "TextEdit": "com.apple.TextEdit"}
+
+
+def _running(app):
+    from AppKit import NSRunningApplication
+
+    return any(
+        str(item.bundleURL().path()) == f"/System/Applications/{app}.app"
+        for item in NSRunningApplication.runningApplicationsWithBundleIdentifier_(_APPS[app])
+    )
+
+
+def app_tools():
+    """Query one named application, or launch it in the background after confirmation."""
+    params = schema(app=str)
+    params["properties"]["app"]["enum"] = list(_APPS)
+
+    async def status(app):
+        return dict(app=app, running=_running(app))
+
+    async def launch(app):
+        if app not in _APPS:
+            raise ToolError("denied", "Unsupported application")
+        if not _running(app):
+            await asyncio.to_thread(
+                subprocess.run,
+                ["/usr/bin/open", "-g", f"/System/Applications/{app}.app"],
+                check=True,
+                timeout=8,
+                capture_output=True,
+            )
+            for _ in range(20):
+                if _running(app):
+                    break
+                await asyncio.sleep(0.1)
+        return await status(app)
+
+    return [
+        Tool(
+            "computer_app_status",
+            "Check if one system app is running without capturing its windows.",
+            params,
+            "screen",
+            status,
+        ),
+        Tool(
+            "computer_open_app",
+            "Launch a system app in the background and verify it is running.",
+            params,
+            "input",
+            launch,
+        ),
+    ]

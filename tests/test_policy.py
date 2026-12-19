@@ -62,7 +62,8 @@ async def test_hidden_calls_cannot_write(session, restriction):
     if restriction == "files":
         assert "read_file" not in names
     else:
-        assert "web_search" not in names and "computer_view" not in names
+        assert ("web_search" in names) == (restriction == "plan")
+        assert "computer_view" not in names
         assert ("lookup" in names) == (restriction != "strict")
     assert ("Plan mode" in history[0]["content"]) == (restriction == "plan")
     assert not list((session.cfg["workspace"] / "out").iterdir())
@@ -146,3 +147,32 @@ async def test_startup_and_bad_settings(session):
         session.cfg["terminal"] = settings
         with pytest.raises(ValueError):
             Policy(session)
+
+
+async def test_plan_network_exception_is_narrow_and_requires_approval(session):
+    session.tools.extend(
+        [
+            Tool("web_post", "Not search", schema(), "network", AsyncMock()),
+            Tool("network", "Other", schema(), "network", AsyncMock()),
+        ]
+    )
+    session.policy.set_mode("plan")
+    assert (await session.catalog()).keys() & {"web_search", "web_post", "network"} == {"web_search"}
+    session.model.side_effect = [call("web_search"), answer()]
+    assert await session.turn("research") == (0, "done")
+    session.approve.assert_awaited_once()
+    session.policy.toggle_plugin("web")
+    assert "web_search" not in await session.catalog()
+
+
+async def test_local_browser_respects_both_switches(session):
+    session.cfg["_local_browser"] = True
+    session.external.append(
+        Tool("browser_click", "Click", schema(), "input", AsyncMock(), "mcp:browser")
+    )
+    assert "browser_click" in await session.catalog()
+    session.policy.toggle_plugin("computer")
+    assert "browser_click" not in await session.catalog()
+    session.policy.toggle_plugin("computer")
+    session.policy.toggle_server("browser")
+    assert "browser_click" not in await session.catalog()

@@ -5,7 +5,7 @@
 | 模式和沙箱 | 可用范围 |
 | --- | --- |
 | Build + workspace | 工作区读文件、读取本地 Skill 和时钟、已授权的只读 MCP。新建文件仅限工作区已有 out/ 目录。写入、网页检索、电脑观察和输入、MCP 的 ask 调用均逐次确认。 |
-| Plan + workspace | 提示模型检查资料、分析并给出计划，只暴露只读工具。包括明确列入 read_only 的 MCP。 |
+| Plan + workspace | 允许本地只读工具和明确列入 read_only 的 MCP。另允许内置 web_search 和 web_fetch，搜索与开页逐次批准。禁止写入、桌面输入和自动发现的 MCP 调用。 |
 | 任何模式 + read-only | 仅只读工具。内置 web_search 和 web_fetch 属于联网操作，不会暴露。 |
 | 任何模式 + strict | 只允许内置的 read_file、clock_now 和 load_skill。后者可读取已配置且受信任的本地 Skill 根目录。MCP 调用全部停用。 |
 

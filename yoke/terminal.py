@@ -9,7 +9,6 @@ from prompt_toolkit.history import InMemoryHistory
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import FormattedTextControl, HSplit, Layout, Window
 from prompt_toolkit.layout.processors import AfterInput, ConditionalProcessor
-from prompt_toolkit.output import ColorDepth
 from prompt_toolkit.widgets import TextArea
 
 from . import commands, view
@@ -50,7 +49,6 @@ class Terminal:
         self.editor = TextArea(
             height=2,
             multiline=True,
-            style="class:input",
             history=InMemoryHistory(),
             prompt=[("class:prompt", "  ❯ ")],
             read_only=Condition(lambda: bool(self.decision or self.panel not in ("", "slash"))),
@@ -69,7 +67,6 @@ class Terminal:
             full_screen=True,
             style=view.STYLE,
             key_bindings=self.keys(),
-            color_depth=ColorDepth.DEPTH_24_BIT,
             min_redraw_interval=0.025,
             terminal_size_polling_interval=0.3,
         )

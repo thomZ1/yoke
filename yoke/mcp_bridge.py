@@ -17,6 +17,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import McpError
 
 from .core import Tool, ToolError
+from .imports import Discover
 
 
 class _StartupError(ValueError):
@@ -99,6 +100,9 @@ class _Server:
         self.name = name
         self.warn = warn
         self.allowed = set(_strings(config, "tools"))
+        self.discover = config.get("_discover")
+        if not isinstance(self.discover, Discover):
+            self.discover = None
         self.read = set(_strings(config, "read_only"))
         self.ask = set(_strings(config, "ask"))
         if self.read & self.ask:
@@ -113,7 +117,7 @@ class _Server:
             self.generation += 1
 
     async def connect(self, config, stack):
-        if not self.allowed or not 0 < self.timeout <= 120:
+        if not (self.allowed or self.discover) or not 0 < self.timeout <= 120:
             raise _StartupError("invalid MCP configuration")
         if ("command" in config) == ("url" in config):
             raise _StartupError("configure exactly one of command or url")
@@ -148,7 +152,10 @@ class _Server:
             raise _StartupError("unstable tool list")
         self.tools = []
         for item in tools:
-            if item.name not in self.allowed:
+            if self.discover:
+                if not self.discover.allows(item.name):
+                    continue
+            elif item.name not in self.allowed:
                 continue
             schema = item.inputSchema
             try:
@@ -170,7 +177,7 @@ class _Server:
     def bind(self, item, generation):
         name = re.sub(r"[^a-zA-Z0-9_-]", "_", f"mcp__{self.name}__{item.name}")[:64]
         effect = "read" if item.name in self.read else "unknown"
-        if item.name in self.ask:
+        if self.discover or item.name in self.ask:
             effect = "input"
         terminal = effect != "read"
 

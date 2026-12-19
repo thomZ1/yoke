@@ -6,24 +6,20 @@ from itertools import chain
 from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth as cells
 
+# Keep terminal defaults on both text and empty cells. A painted fragment
+# background ends at the last glyph, leaving stripes on light terminals.
 STYLE = Style.from_dict(
     {
-        "": "bg:#101923 #d9e6ee",
-        "bar": "bg:#162534 #a5becf",
-        "title": "bg:#162534 #64ebcb bold",
-        "muted": "#90aabd",
-        "accent": "#64ebcb bold",
-        "blue": "#86bcff bold",
-        "warn": "#ffcd78 bold",
-        "danger": "#ff9397 bold",
-        "panel": "bg:#172737 #c9dbe7",
-        "choice": "bg:#21433f #a7e4d9",
-        "selected": "bg:#21433f #74ffdb bold",
-        "input": "bg:#1c3040 #f3faff",
-        "prompt": "bg:#1c3040 #72ebc8 bold",
-        "placeholder": "bg:#1c3040 #9ab2c4",
-        "build": "bg:#62dfbf #102725 bold",
-        "plan": "bg:#ffcd78 #302110 bold",
+        "muted": "dim",
+        "accent": "ansicyan bold",
+        "key": "bold",
+        "warn": "bold underline",
+        "danger": "ansired bold",
+        "menu-selected": "bold underline",
+        "prompt": "ansicyan bold",
+        "placeholder": "dim italic",
+        "build": "ansigreen bold",
+        "plan": "ansimagenta bold",
     }
 )
 
@@ -63,8 +59,8 @@ def wrap(text, width):
         yield line[start:]
 
 
-def row(width, *parts, fill=""):
-    """Use at most width cells, padding colored strips through their right edge."""
+def row(width, *parts):
+    """Use at most width cells."""
     line = []
     for style, text in parts:
         if width <= 0:
@@ -72,8 +68,6 @@ def row(width, *parts, fill=""):
         text = fit(text, width)
         line.append(("class:" + style if style else "", text))
         width -= cells(text)
-    if fill and width > 0:
-        line.append(("class:" + fill, " " * width))
     return line
 
 
@@ -84,7 +78,7 @@ def header(s, width):
     logo = "  ◆ Yoke   "
     path = fit(s.get("workspace", ""), width - cells(logo + right), tail=True)
     space = " " * max(0, width - cells(logo + path + right))
-    return row(width, ("title", logo), ("bar", path + space + right), fill="bar")
+    return row(width, ("accent", logo), ("", path + space + right))
 
 
 def welcome(s, width, height):
@@ -115,25 +109,25 @@ def welcome(s, width, height):
                 row(
                     width,
                     ("", " " * ((width - 49) // 2)),
-                    ("blue", a.ljust(14)),
+                    ("key", a.ljust(14)),
                     ("", hint + "       "),
-                    ("blue", b.ljust(11)),
+                    ("key", b.ljust(11)),
                     ("", action),
                 )
             )
     elif height >= 4:
-        lines += [center("/model   /permissions   /mcp", "blue"), center("/plugins   /settings", "blue")]
+        lines += [center("/model   /permissions   /mcp", "key"), center("/plugins   /settings", "key")]
     top = max(0, (height - len(lines)) // 2)
     return ([[]] * top + lines + [[]] * height)[:height]
 
 
 _KEYS = {
-    "user": ("blue", "你"),
+    "user": ("key", "你"),
     "assistant": ("accent", "Yoke"),
     "tool": ("muted", "↳"),
     "ok": ("accent", "✓"),
     "error": ("danger", "×"),
-    "info": ("blue", "·"),
+    "info": ("key", "·"),
 }
 
 
@@ -166,18 +160,17 @@ def choices(s, width, height):
     position = f"  {selected + 1}/{len(items)}" if items else ""
     lines = [row(width, ("accent", "  " + str(s["menu"])), ("muted", position))]
     if not items:
-        lines.append(row(width, ("muted", "    无匹配项"), fill="panel"))
+        lines.append(row(width, ("muted", "    无匹配项")))
     name_width = min(width // 2, max((cells(clean(a)) for a, _ in items), default=0))
     for i, (name, hint) in enumerate(items[start : start + count], start):
         focused = i == selected
-        base = "choice" if focused else "panel"
         title = fit(name, name_width)
         lines.append(
             row(
                 width,
-                ("selected" if focused else base, ("  › " if focused else "    ") + title),
-                (base, " " * (2 + name_width - cells(title)) + str(hint)),
-                fill=base,
+                ("accent", "  › " if focused else "    "),
+                ("menu-selected" if focused else "", title),
+                ("key" if focused else "muted", " " * (2 + name_width - cells(title)) + str(hint)),
             )
         )
     return lines
@@ -196,8 +189,7 @@ def approval(s, width, height):
     nav = f"  PgUp/PgDn  {offset + 1}–{offset + count}/{len(details)}" if len(details) > count else ""
     title = row(width, ("warn", "  ◆ 请求权限"), ("muted", nav))
     return [title] + [
-        row(width, ("warn", "  │ "), ("panel", piece), fill="panel")
-        for piece in details[offset : offset + count]
+        row(width, ("key", "  │ "), ("", piece)) for piece in details[offset : offset + count]
     ]
 
 
@@ -218,7 +210,7 @@ def progress(s, width):
             ("muted", suffix),
         )
     if s.get("scroll", 0):
-        return row(width, ("blue", "  ↑ 正在回看"), ("muted", "    PgDn 返回最新记录"))
+        return row(width, ("key", "  ↑ 正在回看"), ("muted", "    PgDn 返回最新记录"))
     return row(
         width,
         ("accent", "  ● "),
@@ -276,5 +268,5 @@ def footer(state, width):
         ("plan" if mode == "plan" else "build", badge),
         ("", "  " + model),
         ("muted", "  " + sandbox + gap + budget),
-        ("blue", keys),
+        ("key", keys),
     )

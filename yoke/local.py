@@ -20,7 +20,7 @@ _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _REGULAR_READ = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
 _EXCLUSIVE_WRITE = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 _TEXT_LIMIT = 8 * 1024
-_SKILL_LIMIT = 64 * 1024
+_SKILL_LIMIT = 128 * 1024
 _HEADER_LIMIT = 8 * 1024
 _SKILL_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 
@@ -183,7 +183,8 @@ def _skill_description(raw: bytes, name: str) -> str:
         body.decode("utf-8")
     except (UnicodeError, yaml.YAMLError, ValueError, RecursionError) as error:
         raise ValueError("invalid UTF-8 or YAML front matter") from error
-    if not isinstance(attributes, dict) or attributes.get("name") != name:
+    declared = attributes.get("name") if isinstance(attributes, dict) else None
+    if not isinstance(declared, str) or declared.lower() != name:
         raise ValueError("skill name must match its directory")
     if len(name) > 64 or not _SKILL_NAME.fullmatch(name):
         raise ValueError("skill name must contain lowercase letters, digits and single hyphens")
