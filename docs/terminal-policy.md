@@ -4,7 +4,7 @@
 
 | 模式和沙箱 | 可用范围 |
 | --- | --- |
-| Build + workspace | 工作区读文件、读取本地 Skill 和时钟、已授权的只读 MCP。新建文件仅限工作区已有 out/ 目录。写入、网页检索、电脑观察和输入、MCP 的 ask 调用均逐次确认。 |
+| Build + workspace | 工作区读文件、读取本地 Skill 和时钟、已授权的只读 MCP。write_file 仅可在已有 out/ 中新建。经单次审批的 macOS Shell 可改删工作区普通文件。写入、网页检索、电脑观察和输入、MCP 的 ask 调用均逐次确认。 |
 | Plan + workspace | 允许本地只读工具和明确列入 read_only 的 MCP。另允许内置 web_search 和 web_fetch，搜索与开页逐次批准。禁止写入、桌面输入和自动发现的 MCP 调用。 |
 | 任何模式 + read-only | 仅只读工具。内置 web_search 和 web_fetch 属于联网操作，不会暴露。 |
 | 任何模式 + strict | 只允许内置的 read_file、clock_now 和 load_skill。后者可读取已配置且受信任的本地 Skill 根目录。MCP 调用全部停用。 |
@@ -30,3 +30,8 @@ disabled_mcp = ["inventory"]
 [策略](../yoke/policy.py)负责组合限制。[会话](../yoke/core.py)每次请求前过滤目录，[工具授权](../yoke/tools.py)在执行前和异步审批返回后再次检查策略。历史中的旧调用名称不能绕过当前设置。
 
 执行 `python -m pytest -q tests/test_policy.py`。测试检查模型看到的实际工具定义、模拟过期调用、审批期间权限变化、真实临时工作区中写入或拒绝后的文件状态，以及切换回 Build 后仍需遵守沙箱的行为。
+
+
+## Shell 与其他工具
+
+`/plugins shell` 和 `/plugins files` 各自控制工具入口，关闭其中之一不会限制另一组。若要禁写请选 read-only 或 strict。启动目录为用户主目录或其祖先、非 macOS 或缺少可执行的 sandbox-exec 时不注册 Shell。`doctor` 展示后端可发现性，`/status` 展示当前可用性。工具调用完成和命令执行成功分开记录，查看 tool.end 的 exit_code 判断命令结果。详见[沙箱设计](09-shell-design.md)。

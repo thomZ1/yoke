@@ -29,6 +29,14 @@ yoke --standalone
 
 也可在用户 TOML 顶层写入 `standalone = true`，以后直接运行 `yoke`。独立模式不自动发现 Codex 的工具或读取订阅凭据，保留 Yoke 自己的技能、MCP 和电脑工具。独立不等于离线，远程 API、搜索和 MCP 仍可能联网。详见[本地模型与服务配置](docs/providers.md)。
 
+### macOS 原生 Shell
+
+在要编辑的项目目录启动 `yoke`，或在本机模型服务运行时使用 `yoke --standalone`。用 `/status` 查看 Shell，`/tools shell` 看说明。Build + workspace 下可以提出“运行 python3 test_fee.py，根据失败信息修复 billing.py，再运行相同测试，不改测试文件”。请按实际项目替换文件名。
+
+每次执行前核对命令及目录。批准后可修改、覆盖和删除项目文件。命令经 Seatbelt 运行，禁止联网，限时 10 秒，终端显示退出码。项目 .venv 和 .git 受保护，依赖其中工具的命令会失败。需要只读时切换到 Plan，或通过 `/plugins shell` 关闭 Shell。文件工具和 MCP 仍有各自的权限。
+
+[设计与限制](docs/09-shell-design.md) · [真机验收和复测方法](docs/10-shell-stories.md) · [独立测试记录](docs/shell-qa.md)
+
 ### macOS 电脑控制
 
 安装 `python -m pip install -e '.[macos]'` 后，在实际使用的终端执行 `yoke doctor`。需要时执行 `yoke doctor --request-ax`。进入工作台，在 Build + workspace 下用 `/status` 查看权限。试着要求“观察计算器，只在读数为 0 时按一次 7，重新观察并报告结果”。逐次核对并批准请求。结构化控制支持系统计算器和未命名的文本编辑窗口，不需要录屏。另可运行 `yoke chat --desktop pad` 试用自有原生草稿窗口。
@@ -49,7 +57,7 @@ Plan 与 Build 在 workspace 下均支持审批联网，确认搜索词和打开
 
 首次使用 ChatGPT 套餐先运行 `yoke login`。全屏工作台显示当前工作区、模型、模式、工具和上下文用量。执行时显示当前步骤、工具名、审批、耗时及结果。输入 `/` 或按 Ctrl+P 打开命令面板。↑↓ 选择，Enter 执行。Tab 在正文切换 Build / Plan，在菜单补全。Esc 关闭面板或中断当前任务。写入等审批只接受 Y 单次授权。Ctrl+D 或 /exit 退出。
 
-- `/model` 切换模型，`/permissions` 选择工具级沙箱，`/plugins` 管理内置工具组，`/mcp` 切换已连接服务的工具可见性。权限范围详见[工具限制](docs/terminal-policy.md)，不提供进程级隔离。
+- `/model` 切换模型，`/permissions` 选择工具级沙箱，`/plugins` 管理内置工具组，`/mcp` 切换已连接服务的工具可见性。权限范围详见[工具限制](docs/terminal-policy.md)。macOS Shell 使用系统进程沙箱，MCP 不在该边界内。
 - `/settings` 调整详情和自动压缩。`/settings save` 为当前工作区和配置文件保存终端偏好。模型路由保留在 TOML 中配置。
 - 非交互管道、`--json`、`TERM=dumb` 或 `--plain` 使用原有文本路径。更多见[终端设计和快捷键](docs/05-terminal.md)与[独立终端验收](docs/terminal-qa.md)。
 
@@ -141,7 +149,7 @@ yoke chat --provider openai --workspace examples
 
 旧参数 `--provider responses` 仍可使用。此模式独立按 API 计费。
 
-chat 用 /exit 退出。run 仅执行一轮。工作区默认是当前目录。读文件仅限工作区内非链接普通文件，私有登录和会话目录受保护，新文件仅允许独占创建在已存在的 out/ 内。写入、联网、截图与桌面操作需逐次确认。无交互终端或 --json 遇到审批时停止，未开放永久自动批准。日志在 ~/.local/state/yoke/events.jsonl，含调用 ID、参数摘要、状态，不保留完整对话。退出码 0 表示完成，2 配置问题，3 权限阻塞，4 执行或核验失败，5 预算耗尽，130 取消。
+chat 用 /exit 退出。run 仅执行一轮。工作区默认是当前目录。内置 read_file 仅访问工作区内非链接普通文件，私有登录和会话目录受保护，write_file 仅允许在已存在的 out/ 内独占创建文件。Shell 的写入范围见上文。写入、联网、截图与桌面操作需逐次确认。无交互终端或 --json 遇到审批时停止，未开放永久自动批准。日志在 ~/.local/state/yoke/events.jsonl，含调用 ID、参数摘要、状态，不保留完整对话。退出码 0 表示完成，2 配置问题，3 权限阻塞，4 执行或核验失败，5 预算耗尽，130 取消。
 
 ## 按需开启能力
 

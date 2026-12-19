@@ -28,7 +28,7 @@ class Release:
             raise ToolError("denied", "Only inventory lookups are allowed in the release workflow")
         if name.startswith("computer_"):
             raise ToolError("denied", "Only DraftPad is supported in the release workflow")
-        if name == "write_file":
+        if name in ("write_file", "shell"):
             raise ToolError("denied", "No file writes in release workflow")
         if name.startswith("desktop_") and name != "desktop_observe":
             if not self.line:

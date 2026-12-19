@@ -8,6 +8,8 @@ def _plugin(tool):
         return None
     if tool.name in ("read_file", "write_file"):
         return "files"
+    if tool.name == "shell":
+        return "shell"
     if tool.name == "load_skill":
         return "skills"
     if tool.name.startswith("web_"):

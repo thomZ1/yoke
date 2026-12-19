@@ -109,9 +109,12 @@ async def prompt(message):
 
 async def build(cfg, stack, skills, warning=warn):
     from .mcp_bridge import mcp_tools
+    from .shell import shell_tool
     from .web import web_tools
 
     tools = local_tools(cfg["workspace"], skills)
+    if shell := shell_tool(cfg["workspace"]):
+        tools.append(shell)
     if cfg.get("web"):
         tools.extend(web_tools(cfg["web"]))
     profile = cfg.get("profile")
@@ -256,6 +259,7 @@ async def start(args):
         skills = SkillStore([Path(p).expanduser() for p in roots], warn, cfg.get("_skill_filters"))
         if args.command == "doctor":
             from .ax import capabilities, request_access
+            from .shell import shell_tool
 
             if args.request_ax:
                 request_access()
@@ -275,6 +279,7 @@ async def start(args):
                         computer=cfg.get("computer", {}).get("app"),
                         standalone=cfg["standalone"],
                         macos=capabilities() if sys.platform == "darwin" else None,
+                        shell="macOS Seatbelt" if shell_tool(cfg["workspace"]) else None,
                         docker=bool(shutil.which("docker")),
                     )
                 )
