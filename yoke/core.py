@@ -105,7 +105,7 @@ class Session:
                 raise ToolError('invalid_args', 'Check arguments against schema')
             if skip and tool.effect != 'read':
                 raise ToolError('skipped', 'Retry separately after checking previous result')
-            if tool.effect == 'unknown' or (name == 'desktop_click' and args.get('target') == 'publish'):
+            if tool.effect == 'unknown' or (name == 'desktop_click' and args.get('target') not in ('field','save','reopen')):
                 raise ToolError('denied', 'Forbidden action')
             if self.verifier:
                 self.verifier.before(name, args)
@@ -119,16 +119,19 @@ class Session:
                     raise ToolError('denied', 'Permission required or refused')
                 if tool.prepare and tool.prepare(**args) != resource:
                     raise ToolError('denied', 'Target changed')
-            self.emit('tool.start', digest=hashlib.sha256(dump(args).encode()).hexdigest(),
-                      effect=tool.effect, **meta)
+            try:
+                self.emit('tool.start', digest=hashlib.sha256(dump(args).encode()).hexdigest(),
+                          effect=tool.effect, **meta)
+            except OSError:
+                raise ToolError('audit_failure', 'Failed to record action', True)
             started = True
             async with asyncio.timeout(self.cfg.get('tool_seconds', 15)):
                 data = await tool.handler(**args)
             result, short = output(cid, dict(data, ok=True))
             if self.verifier:
                 self.verifier.record(name, args, data)
-            self.history.append(result)
             self.emit('tool.end', status='ok', truncated=short, duration=self.tick()-begin, **meta)
+            self.history.append(result)
             return True
         except (asyncio.CancelledError, KeyboardInterrupt):
             if started and tool.effect in ('input','write'):
@@ -139,13 +142,17 @@ class Session:
                 'timeout' if isinstance(exc, TimeoutError) else 'tool_failure', 'Tool failed')
             uncertain = started and tool.effect in ('write', 'input') and error.code not in ('denied','stale_frame')
             code = 'unknown_effect' if uncertain else error.code
+            if code=='denied':
+                self.emit('policy.decision',decision='deny',**meta)
             self.close_call(call, code, str(error))
             if code == 'missing_key':
                 raise Stop(2, code)
             if code == 'denied':
                 raise Stop(3, code)
+            if uncertain:
+                self.uncertain.add(cid)
             if uncertain or error.terminal:
-                raise Stop(4, code)
+                raise Stop(4, code + (': ' + str(error) if code=='verification_required' else ''))
             return False
         finally:
             if self.history[-1].get('call_id') == cid and self.history[-1]['type'] == 'function_call_output':
@@ -228,7 +235,7 @@ class Session:
                     if verified := self.verifier.finish():
                         return verified
                     if checked:
-                        raise Stop(4, 'verification_failed')
+                        raise Stop(4, self.verifier.failure())
                     self.context({'verification_required':'Missing evidence. Verify results before finishing.'})
                     checked = True
                     continue

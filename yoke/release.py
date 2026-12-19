@@ -49,6 +49,9 @@ class Release:
             if name=='desktop_observe' and data['reopened'] and data['saved'] and data['save_count']==1:
                 self.confirmed = self.current
 
+    def failure(self):
+        return '未核实当天稳定版，未填写草稿' if not self.line else '草稿状态未确认，请核对'
+
     def finish(self):
         if self.line and not self.desktop:
             return self.line

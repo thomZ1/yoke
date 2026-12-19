@@ -78,7 +78,17 @@ async def prompt(message):
         loop.remove_reader(sys.stdin)
 
 
-async def build(cfg, stack, skills, listing=False):
+def responses(client, model_name):
+    async def model(history, specs):
+        response = await client.responses.create(model=model_name, input=history, tools=specs,
+                                                 store=False, include=['reasoning.encrypted_content'])
+        if response.status != 'completed':
+            raise Stop(4,'incomplete_response')
+        return [item.model_dump(mode='json',exclude_none=True) for item in response.output]
+    return model
+
+
+async def build(cfg, stack, skills):
     from .mcp_bridge import mcp_tools
     from .web import web_tools
     tools = local_tools(cfg['workspace'], skills)
@@ -133,13 +143,7 @@ async def start(args):
             raise ValueError('Set OPENAI_API_KEY and YOKE_MODEL')
         from openai import AsyncOpenAI
         client = await stack.enter_async_context(AsyncOpenAI(api_key=key, max_retries=0))
-        async def model(history,specs):
-            response = await client.responses.create(model=model_name, input=history, tools=specs,
-                                                     store=False, include=['reasoning.encrypted_content'])
-            if response.status != 'completed':
-                raise Stop(4,'incomplete_response')
-            return [item.model_dump(mode='json',exclude_none=True) for item in response.output]
-
+        model = responses(client, model_name)
         async def approve(tool, params, resource):
             if machine or not sys.stdin.isatty():
                 return False
