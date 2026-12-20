@@ -176,3 +176,26 @@ async def test_local_browser_respects_both_switches(session):
     session.policy.toggle_plugin("computer")
     session.policy.toggle_server("browser")
     assert "browser_click" not in await session.catalog()
+
+
+async def test_task_grant_is_exact_and_expires(session):
+    job = Tool("shell", "test", schema(command=str), "write", AsyncMock(return_value={}))
+    session.tools.append(job)
+    session.approve.side_effect = ["task", False]
+
+    def cmd(n):
+        return [dict(call("shell", command="pytest -q")[0], call_id=str(n))]
+
+    session.model.side_effect = [cmd(1), cmd(2), answer(), cmd(3)]
+    assert await session.turn("run twice") == (0, "done")
+    assert session.approve.await_count == 1 and job.handler.await_count == 2
+    assert await session.turn("repeat") == (3, "denied")
+    assert job.handler.await_count == 2
+
+
+async def test_takeover_blocks_stale_observation(session):
+    session.policy.takeover = True
+    session.model.return_value = call("computer_view")
+    assert await session.turn("observe") == (3, "denied")
+    assert "computer_view" not in await session.catalog()
+    session.approve.assert_not_awaited()

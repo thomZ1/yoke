@@ -22,6 +22,9 @@ COMMANDS = {
     "fork": "从当前对话创建命名分支",
     "hooks": "查看或切换外部插件",
     "computer": "电脑控制与授权",
+    "worktree": "隔离开发、独立审查与合入",
+    "task": "长任务计划、证据与检查点",
+    "jobs": "后台任务 · logs / wait / stop",
     "compact": "整理历史，保留近期步骤",
     "new": "开始空白对话",
     "help": "键盘与操作说明",
@@ -199,8 +202,8 @@ async def execute(ui, text):
             "Tab 切换 Build / Plan · / 筛选命令 · Ctrl+P 命令面板 · ↑↓ 选择或翻历史\n"
             "Enter 发送或选择 · Ctrl+J 换行 · Esc 关闭或中断 · PgUp/PgDn 翻页 · Ctrl+D 退出\n"
             "/provider help 服务商管理 · /model [服务商] 模型 · /effort 思考强度\n"
-            "/memory add 项目记忆 · /fork 分支名 · /hooks 插件 · /computer 电脑控制\n"
-            "/permissions 工具级沙箱 · /settings save 保存偏好"
+            "/task 长任务计划 · /memory add 项目记忆 · /fork 分支名 · /hooks 插件 · /computer 电脑控制\n"
+            "/jobs 后台任务 · /permissions 工具级沙箱 · /settings save 保存偏好"
         )
         return
     if name == "provider" and value in ("add", "edit", "import", "check", "models", "help"):
@@ -212,6 +215,18 @@ async def execute(ui, text):
     if not s and name not in ("model", "provider"):
         ui.warn("未连接模型，请使用 /model 选择可用服务。")
         return
+    if name == "worktree":
+        from .worktrees import manage
+
+        return await manage(ui, args)
+    if name == "task":
+        from .tasks import manage
+
+        return await manage(ui, args)
+    if name == "jobs":
+        from .runner import jobs_command
+
+        return await jobs_command(ui, args)
     if name in ("memory", "fork", "hooks", "computer"):
         from .workflow_commands import manage
 
@@ -275,7 +290,7 @@ async def execute(ui, text):
     if name in ("mode", "permissions") or (name == "plugins" and value == "shell"):
         from .runner import stop_all
 
-        policy.grants.clear()
+        policy.revoke()
         await stop_all(s.tools)
     if name == "tools":
         tool = (await s.catalog()).get(value)
@@ -287,6 +302,8 @@ async def execute(ui, text):
         policy.set_mode(value.lower())
         ui.note(f"模式 · {value.title()} · {MODES[policy.mode]}")
     elif name == "permissions":
+        if value == "revoke":
+            return ui.note("已撤销临时工具授权并停止后台进程 · 已保存配置不变")
         policy.set_sandbox(value)
         ui.note(f"工具沙箱 · {value} · {PERMISSIONS[value]}")
     elif name in ("plugins", "mcp"):

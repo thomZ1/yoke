@@ -125,7 +125,16 @@ class Route:
                 external=external,
                 verifier=verifier_for(cfg, external),
             )
-            session.memory.restore()
+            if ui.session and ui.session.task and cfg.get("session"):
+                if (ui.session.cfg["provider"], ui.session.cfg.get("route_id")) != (
+                    cfg["provider"],
+                    cfg.get("route_id"),
+                ):
+                    raise ValueError("任务仅支持同一服务地址切换模型")
+                session.task = ui.session.task
+                session.memory.save()  # New label only. Never overwrite a previous session.
+            else:
+                session.memory.restore()
             self.ready.set_result(session)
             await self.stop.wait()
 

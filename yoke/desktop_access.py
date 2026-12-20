@@ -14,6 +14,9 @@ def decision(session, tool, args, target, meta):
     name = short(tool.name)
     if name == "desktop_find":
         return False
+    if name in ("clipboard_read", "clipboard_write"):
+        meta.update(app="全局剪贴板", scope="once")
+        return True
     windows = session.cfg.get("computer", {}).get("windows", {})
     if name == "desktop_request":
         apps = target["apps"]

@@ -143,3 +143,15 @@ def test_snapshot_isolation_and_conflict(make):
     path.symlink_to("target")
     with pytest.raises(ValueError, match="linked"):
         one.memory.restore()
+
+
+async def test_image_payload_is_not_base64_text_but_still_counts_for_transport(make):
+    session = make([call("a")], [call("b")], answer())
+    session.tools[0].handler.return_value = {"image": "data:image/png;base64," + "A" * 350000}
+    assert await session.turn("compare two frames") == (0, "ok")
+    stats = session.memory.stats()
+    assert stats["compactions"] == 0
+    assert stats["bytes"] > 700000
+    assert stats["estimated_tokens"] < 20000
+    session.cfg["context_bytes"] = 100000
+    assert (await session.turn("again"))[1] == "context_limit"

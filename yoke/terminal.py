@@ -125,6 +125,8 @@ class Terminal:
         if kind == "model.request":
             self.state["step"] = row["step"]
             self.progress("正在请求模型 · " + self.state["model"])
+        elif kind == "model.retry":
+            self.note(f"请求失败 {row['reason']} · 第 {row['attempt']} 次尝试 · {row['model']}")
         elif kind == "model.response":
             self.progress("正在处理模型响应")
         elif kind in ("agent.start", "agent.end"):
@@ -199,6 +201,8 @@ class Terminal:
     async def switch(self, args):
         route = Route(args, self)
         session = await route.open()
+        if self.session:
+            session.policy.takeover = self.session.policy.takeover
         old = self.route
         self.route, self.session, self.args = route, session, args
         self.next_skill = None
@@ -209,8 +213,8 @@ class Terminal:
             self.editor.buffer.history = InMemoryHistory()
             self.editor.buffer.reset(document=pending_text)
             self.draft = None
-            self.note("已开启新对话 · 未转发上一段历史")
             await old.close()
+            self.note("已开启新对话 · 未转发上一段历史")
         if len(session.history) > 1:
             self.note(f"已恢复 {session.cfg['session']} · {len(session.history)} 条上下文记录")
         self.refresh()
@@ -296,6 +300,12 @@ class Terminal:
         keys = KeyBindings()
         buffer = self.editor.buffer
 
+        @keys.add("t", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
+        @keys.add("T", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
+        def task_grant(event):
+            if not self.decision.done():
+                self.decision.set_result("task")
+
         @keys.add("a", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
         @keys.add("A", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
         def remember(event):
@@ -319,7 +329,10 @@ class Terminal:
             if self.changing:
                 return
             text = self.text.strip()
-            if text == "/computer stop" and self.task:
+            if text in ("/computer stop", "/computer takeover") and self.task:
+                if text.endswith("takeover") and self.session:
+                    self.session.policy.takeover = True
+                    self.note("已接管 · /computer resume 交还控制")
                 if self.session and self.session.policy.desktop:
                     self.session.policy.desktop.revoke()
                 self.task.cancel()
@@ -374,6 +387,15 @@ class Terminal:
             sign = 1 if up != bool(self.decision) else -1
             limit = view.scroll_limit(self.state, w, h)
             self.state["scroll"] = min(limit, max(0, self.state["scroll"] + sign * max(1, h - 4)))
+
+        @keys.add("c-g")
+        def takeover(event):
+            if self.session and self.session.policy.desktop:
+                self.session.policy.takeover = True
+                self.session.policy.desktop.revoke()
+                self.note("已接管 · /computer resume 交还控制")
+                if self.task:
+                    self.task.cancel()
 
         @keys.add("escape")
         @keys.add("c-c")

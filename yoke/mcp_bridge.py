@@ -224,8 +224,10 @@ class _Server:
             effect,
             call,
             source=f"mcp:{self.name}",
-            # A window's accessibility tree can exceed the default text budget.
-            output_limit=32768 if self.name == "computer-use" else 8192,
+            # Window and page accessibility trees often exceed the default text budget.
+            output_limit=32768
+            if self.name == "computer-use" or item.name in ("browser_snapshot", "browser_navigate")
+            else 8192,
         )
 
 

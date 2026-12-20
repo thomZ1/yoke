@@ -130,3 +130,42 @@ async def test_unverified_actions():
     ):
         with pytest.raises(ToolError):
             await HostedSearch(AsyncMock(return_value=items)).lookup("test", 1)
+
+
+async def test_explicit_original_fetch_never_uses_summary(monkeypatch):
+    hosted = SimpleNamespace(
+        search="hosted",
+        lookup=AsyncMock(
+            return_value=[
+                dict(title="OK", url="https://example.org/path"),
+                dict(title="Other", url="https://other.example.org/"),
+            ]
+        ),
+        extract=AsyncMock(),
+    )
+    with pytest.raises(ValueError):
+        web_tools(dict(_hosted=hosted, fetch_original=True))
+    search, fetch = web_tools(dict(_hosted=hosted, fetch_original=True, fetch_hosts=["example.org"]))
+    rows = (await search.handler("name", 2))["results"]
+    with pytest.raises(ToolError):
+        await fetch.handler(rows[1]["id"])
+    monkeypatch.setattr("yoke.web.request", lambda url: "<p>source</p>")
+    assert (await fetch.handler(rows[0]["id"]))["text"].strip() == "source"
+    hosted.extract.assert_not_awaited()
+
+
+def test_original_page_refuses_reserved_proxy_addresses(monkeypatch):
+    from yoke.web import request
+
+    connect = AsyncMock()
+    monkeypatch.setattr("yoke.web.socket.create_connection", connect)
+    monkeypatch.setattr(
+        "yoke.web.socket.getaddrinfo",
+        lambda *a, **kw: [
+            (None, None, None, None, ("198.18.2.35", 443)),
+        ],
+    )
+    with pytest.raises(ToolError, match="非公网地址") as exc:
+        request("https://example.org/doc")
+    assert exc.value.code == "denied"
+    connect.assert_not_called()

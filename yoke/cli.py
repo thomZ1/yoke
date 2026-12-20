@@ -55,6 +55,8 @@ class Events:
                     key = (row["session_id"], row.get("call_id"))
                     if row.get("effect") in ("input", "write") and row["type"] == "tool.start":
                         pending.add(key)
+                    elif row["type"] == "task.verified" and row.get("origin"):
+                        pending.discard((row["origin"], row["call_id"]))
                     elif row["type"] == "tool.reviewed" or (
                         row["type"] == "tool.end"
                         and row["status"] not in ("unknown_effect", "awaiting_review")
@@ -206,6 +208,13 @@ async def interact(session, args):
             return 0
         if args.command == "chat" and text.startswith("/"):
             match text.split():
+                case ["/task", *values]:
+                    from .tasks import command
+
+                    try:
+                        print(command(session, values))
+                    except ValueError as exc:
+                        warn(str(exc))
                 case ["/context"]:
                     print(dump(memory.stats()))
                 case ["/compact"]:

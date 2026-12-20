@@ -192,6 +192,11 @@ def default_desktop(cfg, warn):
             "type_text",
             "press_key",
             "hotkey",
+            "scroll",
+            "drag",
+            "invoke_menu",
+            "clipboard_read",
+            "clipboard_write",
         ],
         startup_seconds=30,
     )

@@ -17,6 +17,11 @@ def backend(monkeypatch):
         monkeypatch.setattr(sandbox, "argv", lambda root, temp, command: ["/bin/sh", "-c", command])
 
 
+def handles(tools):
+    by_name = {t.name: t.handler for t in tools}
+    return [by_name["process_" + name] for name in ("start", "poll", "write", "stop")]
+
+
 async def until(poll, pid, condition):
     async with asyncio.timeout(4):
         while True:
@@ -29,7 +34,7 @@ async def until(poll, pid, condition):
 async def test_background_io(tmp_path, backend):
     async with AsyncExitStack() as stack:
         tools = runner.process_tools(tmp_path, stack)
-        start, poll, write, _ = [t.handler for t in tools]
+        start, poll, write, _ = handles(tools)
         pid = (await start('echo ready; read line; echo "$line"; echo problem >&2; exit 9'))[
             "process_id"
         ]
@@ -38,7 +43,7 @@ async def test_background_io(tmp_path, backend):
         assert not (await poll(pid))["stdout"]
         other = runner.process_tools(tmp_path, stack)
         with pytest.raises(ToolError):
-            await other[1].handler(pid)
+            await handles(other)[1](pid)
         sent = await write(pid, "hello\n")
         assert sent["status"] == "running"
         result = await until(poll, pid, lambda data: data["status"] != "running")
@@ -52,7 +57,7 @@ async def test_background_io(tmp_path, backend):
 async def test_termination(tmp_path, backend, method):
     async with AsyncExitStack() as stack:
         tools = runner.process_tools(tmp_path, stack, timeout=0.8 if method == "timeout" else 10)
-        start, poll, _, stop = [t.handler for t in tools]
+        start, poll, _, stop = handles(tools)
         pid = (await start('echo "$HOME"; sleep 60 & echo $!; wait'))["process_id"]
         text = ""
         async with asyncio.timeout(4):
@@ -91,7 +96,7 @@ async def test_venv_environment(tmp_path, backend):
 
 async def test_immediate_stop_and_partial_utf8(tmp_path, backend):
     async with AsyncExitStack() as stack:
-        start, poll, write, stop = [t.handler for t in runner.process_tools(tmp_path, stack)]
+        start, poll, write, stop = handles(runner.process_tools(tmp_path, stack))
         pid = (await start("sleep 60"))["process_id"]
         assert (await stop(pid))["status"] == "stopped"
         pid = (await start(r"printf '\344'; echo waiting >&2; read message; printf '\275\240'"))[

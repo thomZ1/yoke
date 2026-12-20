@@ -51,7 +51,13 @@ def test_scoped_default(configured):
     spec = tomllib.loads(Path("examples/cua.toml").read_text())["mcp_servers"]["computer-use"]
     assert server["args"] == spec["args"]
     assert imports.dynamic_desktop(cfg) and "_apps" not in server
-    assert server["tools"] == spec["enabled_tools"]
+    assert server["tools"] == spec["enabled_tools"] + [
+        "scroll",
+        "drag",
+        "invoke_menu",
+        "clipboard_read",
+        "clipboard_write",
+    ]
     assert "computer" not in cfg and not server.get("required")
 
 

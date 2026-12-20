@@ -103,15 +103,7 @@ async def authorize(session, tool, call, skip, meta):
     if hooks := getattr(session, "cfg", {}).get("_hooks"):
         await hooks.emit("before_tool", name)
     resource = tool.prepare(**args) if tool.prepare else None
-    ask = policy.needs_approval(tool, args) if policy else tool.effect != "read"
-    desktop = tool.source == "mcp:computer-use" and getattr(policy, "desktop", None)
-    if desktop:
-        from . import desktop_access
-
-        ask = desktop_access.decision(session, tool, args, resource, meta)
-    grant = policy.grant_key(tool, args, resource) if policy else None
-    if grant and grant in policy.grants:
-        ask = False
+    ask, grant = policy.decide(tool, args, resource, meta) if policy else (tool.effect != "read", None)
     session.emit("policy.decision", decision="ask" if ask else "allow", **meta)
     if ask:
         allowed = await session.approve(tool, args, resource)
@@ -122,9 +114,13 @@ async def authorize(session, tool, call, skip, meta):
             policy.check(name, tool)
         if tool.prepare and tool.prepare(**args) != resource:
             raise ToolError("denied", "Target changed")
-        if allowed == "session" and grant:
-            policy.grants.add(grant)
-    if desktop:
+        if grant and allowed in ("session", "task"):
+            grants = policy.grants if allowed == "session" else policy.task_grants
+            grants.add(grant)
+            session.emit("grant.created", duration_scope=allowed, **meta)
+    if tool.source == "mcp:computer-use" and getattr(policy, "desktop", None):
+        from . import desktop_access
+
         desktop_access.commit(session, tool, resource, ask, meta)
     return args
 
@@ -156,6 +152,8 @@ async def dispatch(session, call, table, skip):
             )
         except OSError:
             raise ToolError("audit_failure", "Failed to record action", True)
+        if tool.effect in ("input", "write") and getattr(session, "memory", None):
+            session.memory.save(cid)
         started = True
         budget = session.cfg.get("tool_seconds", 15)
         if tool.source == "builtin" and name in ("shell", "shell_network", "pip_install"):
@@ -230,7 +228,7 @@ async def dispatch(session, call, table, skip):
                 "rollback_file",
             ):
                 raise Stop(3, f"denied · {error}")
-            if started and name == "shell" and tool.source == "builtin":
+            if started and name in ("shell", "web_fetch", "web_search") and tool.source == "builtin":
                 raise Stop(3, f"{code} · {error}")
             if (
                 name.startswith("computer_")

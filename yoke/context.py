@@ -1,11 +1,24 @@
 """Bound request history without changing tool execution or replaying a step."""
 
 from .sessions import Snapshot
+from .tasks import request_history
 from .tools import Stop, dump
 
 
 def _size(history, specs):
     return len(dump([history, specs]).encode())
+
+
+def _weight(history, size):
+    # Base64 bytes count toward the transport limit. Vision models consume image
+    # tokens instead, so use a planning allowance of up to 4096 per screenshot.
+    for item in history:
+        parts = item.get("output")
+        if isinstance(parts, list):
+            for part in parts:
+                if part.get("type") == "input_image":
+                    size -= max(0, len(part["image_url"]) - 4096 * 3)
+    return size
 
 
 def _excerpt(item):
@@ -74,9 +87,17 @@ class Context:
         self.compactions = 0
         self.snapshot = Snapshot(session.cfg) if session.cfg.get("session") is not None else None
 
-    def save(self):
+    def save(self, inflight=None):
         if self.snapshot:
-            self.snapshot.save(self.session)
+            self.snapshot.save(self.session, inflight)
+
+    def checkpoint(self, name):
+        s = self.session
+        if s.task and name != "task_step" and s.history[-1].get("type") == "function_call_output":
+            recent = s.task.setdefault("recent", [])
+            recent.append([name, _excerpt(s.history[-1])])
+            del recent[:-6]
+        self.save()
 
     def restore(self):
         if self.snapshot:
@@ -94,7 +115,7 @@ class Context:
         branch.save(session)
         self.snapshot = branch
         session.cfg["session"] = label
-        session.policy.grants.clear()
+        session.policy.revoke()
 
     def stats(self):
         tools = self.session.policy.visible_tools()
@@ -102,7 +123,7 @@ class Context:
         size = _size(history, [tool.spec() for tool in tools])
         return dict(
             bytes=size,
-            estimated_tokens=(size + 2) // 3,
+            estimated_tokens=(_weight(history, size) + 2) // 3,
             window_tokens=self.window,
             items=len(history),
             compactions=self.compactions,
@@ -136,7 +157,7 @@ class Context:
             if not old:
                 continue
             tail = active + history[cut:]
-            base = _size(head + tail, specs)
+            base = _weight(head + tail, _size(head + tail, specs))
             if base > target and cut != cuts[-1]:
                 continue
             budget = max(128, min(4000, target - base))
@@ -157,15 +178,19 @@ class Context:
 
     async def request(self, specs):
         session = self.session
-        size = _size(session.history, specs)
-        if size > session.cfg.get("context_bytes", 12_000_000):
+        history = request_history(session)
+        size = _size(history, specs)
+        limit = session.cfg.get("context_bytes", 12_000_000)
+        if size > limit:
             raise Stop(5, "context_limit")
-        if self.auto and size >= self.window * self.threshold * 3:
+        if self.auto and (
+            size >= limit * self.threshold or _weight(history, size) >= self.window * self.threshold * 3
+        ):
             await self.compact(specs)
         try:
-            return await session.model(session.history.copy(), specs)
+            return await session.model(request_history(session), specs)
         except Stop as error:
             if error.reason != "context_overflow" or not self.auto or not await self.compact(specs):
                 raise
             session.emit("context.retry")
-            return await session.model(session.history.copy(), specs)
+            return await session.model(request_history(session), specs)
