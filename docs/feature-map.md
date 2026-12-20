@@ -1,10 +1,10 @@
 # Yoke 功能地图
 
-**先找入口，再看证据。** 需求按编号找用户目标和限制，开发按模块定位，验收按最后一列准备任务。详见[架构](architecture.md)与[本轮验收](24-results.md)，Terminal.app 可视验收受阻。
+**先找入口，再看证据。** 需求按编号找用户目标和限制，开发按模块定位，验收按最后一列准备任务。详见[架构](architecture.md)与[双路搜索与终端验收](27-p0.md)。
 
 [一分钟上手](#一分钟上手) · [主干能力](#主干能力) · [工作流与扩展](#工作流与扩展) · [排障与缺口](#排障与缺口) · [验收记录](#验收记录) · [项目验收 Skill](../.agents/skills/yoke-acceptance/SKILL.md)
 
-二期候选见[开发和真实验收](25-rsi.md)，包含按地图分组的覆盖范围与受阻项。一期收敛前基准为 `08ed172`，架构里程碑合入 `40d4de2`。参阅[开发轨迹与源码导读](development-guide.md)。[二期路线图](roadmap.md)与[实战任务](rsi-lab.md)保留原始规划，下列 RSI 功能需使用候选分支。
+二期见[开发和真实验收](25-rsi.md)，包含按地图分组的覆盖范围与受阻项。一期收敛前基准为 `08ed172`，架构里程碑合入 `40d4de2`。参阅[开发轨迹与源码导读](development-guide.md)。[二期路线图](roadmap.md)与[实战任务](rsi-lab.md)保留原始规划。
 
 ## 一分钟上手
 
@@ -40,7 +40,7 @@
 
 | 编号与目标 | 用户入口与边界 | 模块与证据 | 验收时独立核对 |
 |---|---|---|---|
-| UI-01 工作台 | `/help`、`/status`、进度、审批、中断、滚动 | terminal、view、commands · [只读面板与窄屏复测](26-tui.md) · [历史测试](terminal-qa.md) | 中文草稿切模式，缩窄窗口，看遮挡、残留色块、Esc 后恢复 |
+| UI-01 工作台 | `/help`、`/status`、进度、审批、中断、滚动 | terminal、view、commands · [只读面板](26-tui.md) · [xterm.js 视觉实测](27-p0.md) · [历史测试](terminal-qa.md) | 中文草稿切模式，缩窄窗口，看遮挡、残留色块、Esc 后恢复 |
 | UI-02 设置 | `/settings` 管详情、自动压缩、权限及路由；save 按工作区与配置保存 | workbench · [测试](provider-qa.md) | 重开原目录恢复，另一目录不继承；显式 CLI 参数优先 |
 | MOD-01 模型连接 | `/provider`、`/provider help`，支持 Responses、Chat Completions、独立本地端点、ChatGPT 和可选 Codex CLI | runtime、providers、auth、codex · [局部](providers.md) | 用随机文件验证真实工具回填，断连时不偷偷切换计费方 |
 | MOD-02 选择模型 | `/provider models`、`/model`、`/model 服务商 模型`、`/provider check`。换路由新建对话 | provider_admin、commands · [实测](13-provider-workbench.md) | 列表可选不等于可推理。换后发任务，核对旧历史没转发；无效配置保留原会话 |
@@ -55,7 +55,7 @@
 | SH-03 依赖与网络 | 普通 Shell 离线，`pip_install` 装固定版本，`shell_network` 经批准获取允许地址 | install、network · [局部](12-project-stories.md) | 临时环境独立读回版本；核对服务端请求、拒绝重定向和名单外地址 |
 | SK-01 技能 | `/skills` 指定下一轮，`--skill` 固定；`load_skill` 按需载入，通常先发索引 | local、imports · [局部](mcp.md) | 正文放随机规则，区分索引可见、自动选中、显式加载和禁用 |
 | MCP-01 外部工具 | `/mcp` 切已连接服务，支持 stdio、Streamable HTTP、Codex 自动发现、显式 mcp_servers 和旧式 mcp 表 | imports、mcp_bridge · [实测](13-provider-workbench.md) | 从配置、目录、审批到调用逐步验；先拒绝，再让 Node 算随机乘积，核对结果 |
-| WEB-01 搜索与取页 | `web_search` 后用结果 ID 调 `web_fetch`，分别审批。托管 Responses、ChatGPT、Codex 或 Brave | web、chatgpt · [局部](13-provider-workbench.md) | 核对目标、来源和页面事实。托管取页返回模型摘要，不能当原始 HTML |
+| WEB-01 搜索与取页 | `web_search` 后用结果 ID 调 `web_fetch`，分别审批。`web.provider="auto"` 随订阅或 Responses API 切换，支持固定后端 | runtime、web、chatgpt · [同进程切换](27-p0.md) | 核对目标、来源和页面事实。托管取页返回模型摘要，不能当原始 HTML |
 | WEB-02 浏览器 | Playwright MCP 隔离 Chrome，可导航、快照、点击与输入，工具名单依配置 | imports、mcp_bridge · [实测](13-provider-workbench.md) | 临时网页标题藏随机码，只给 URL，检查导航后是否自行读到页面 |
 | MAC-01/02、LAB-01 已退役 | 旧 AX、直接输入和 Docker 桌面已经移除 | [迁移](macos.md) | 默认使用 MAC-04 至 MAC-06，保留离线模拟夹具。 |
 | VERIFY-01 结果验证 | `--skill release-check` 组合项目、inventory MCP、日期和可信原文 | release · [测试](../tests/test_release_evidence.py) | 缺任一来源不得通过，专用于示例协议 |
@@ -122,3 +122,5 @@
 二期 0b2c4c4 · macOS · chatgpt / gpt-6.3-astra low 和 high。CTX-03、AGT-01/02、UI-01/02、POL-01、SH-01、MOD-03 完成 PTY 实操与独立核对，Terminal.app 可视验收受阻，原 Responses 搜索路由不兼容订阅，见[逐项记录与复测](25-rsi.md)。
 
 界面候选 b7ad84a、01d149c · 74×22 与 116×28 复测帮助、状态、Esc、冲突保护与中文草稿。合并轮常规 501 通过、7 未选，后续新增断言随视图套件 45 项通过。见[复测说明](26-tui.md)。
+
+be28b94 · macOS · gpt-6.3-astra high · WEB-01、MOD-03、UI-01/02。修复默认 Responses 地址识别，订阅与原 API 同进程搜索、读回和拒绝后继续通过。xterm.js 连接真实 PTY 完成宽窄屏视觉验收。513 通过、7 未选。[首试、复测、环境限制与清理](27-p0.md)。

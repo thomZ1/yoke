@@ -10,14 +10,14 @@ Yoke 是一个 Python 3.12 CLI Harness。运行 `python examples/minimal.py` 可
 2. [二期路线图](docs/roadmap.md)整理多 Agent 和跨对话记忆的调研、取舍与验收条件。
 3. [RSI 实战 01](docs/rsi-lab.md)给出让 Yoke 改进自己的首个待办实验和独立检查。
 
-## 二期候选 · Yoke 自我开发
+## 二期 · Yoke 自我开发
 
 [使用示例与真实验收](docs/25-rsi.md) · [二期路线图](docs/roadmap.md)
 
 - 明确要求并行委派后，explorer、reviewer、tester 分别在只读会话取证，汇总成功、失败编号与工具次数。
 - `/memory propose 来源 内容` 提交经验，用 `/memory confirm ID` 确认后按需召回。新开会话仍有效。用 `/memory forget ID` 删除。
 - macOS 可信 Git 根目录可运行 `/worktree check tests/test_role_report.py yoke/roles.py 检查失败编号`。只读沙箱先执行 unittest，失败后限一次修复与复测。确认差异后才应用。
-- 已授权订阅可运行 `yoke chat --provider chatgpt --model gpt-6.3-astra --effort high`，用 `/settings save` 保存当前工作区路由。仍支持独立 API。
+- 已授权订阅可运行 `yoke chat --provider chatgpt --model gpt-6.3-astra --effort high`，用 `/settings save` 保存当前工作区路由。仍支持独立 API。要让搜索随模型服务切换，在配置的 `[web]` 下设置 `provider = "auto"`，通过 `/status` 查看当前检索后端。见[双路实测](docs/27-p0.md)。
 
 ## 快速使用
 
