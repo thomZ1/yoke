@@ -237,3 +237,33 @@ async def test_window_open_needs_token(scope):
         await click.handler(**args, action="open")
     await click.handler(**args, action="open", element_token="s00000001:2")
     send.assert_awaited_once_with(pid=8, action="open", element_token="s00000001:2")
+
+
+async def test_foreground_shortcut_requires_window_without_control(scope):
+    guard, _, _ = scope
+    args = dict(pid=8, window_id=42)
+    observe, _ = driver_tool(
+        guard, "get_window_state", {"structuredContent": dict(**args, snapshot_id="s00000001")}
+    )
+    keys, send = driver_tool(guard, "hotkey")
+    await observe.handler(**args)
+    request = dict(**args, delivery_mode="foreground")
+    assert "focus" in keys.prepare(**request)
+    with pytest.raises(ToolError, match="window"):
+        await keys.handler(**request, element_token="s00000001:0")
+    await keys.handler(**request)
+    send.assert_awaited_once_with(**request)
+    with pytest.raises(ToolError, match="get_window_state"):
+        await keys.handler(**request)
+
+
+async def test_filter_titles_excludes_other_process_and_raw_text(scope):
+    guard, _, _ = scope
+    rows = [dict(pid=8, title="Example"), dict(pid=9, title="Example"), dict(pid=8, title="private")]
+    listing, send = driver_tool(
+        guard, "list_windows", {"structuredContent": {"windows": rows}, "content": ["private"]}
+    )
+    result = await listing.handler(pid=8, title_contains="xamp")
+    assert result["structuredContent"]["windows"] == rows[:1]
+    assert "private" not in str(result)
+    send.assert_awaited_once_with(pid=8)

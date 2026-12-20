@@ -29,6 +29,7 @@ class Tool:
     source: str = "builtin"
     prepare: Callable | None = None
     output_limit: int = 8192
+    review: Callable | None = None
 
     def spec(self):
         return dict(
@@ -93,6 +94,8 @@ async def authorize(session, tool, call, skip, meta):
         raise ToolError("skipped", "Retry separately after checking previous result")
     if tool.effect not in {"read", "input", "write", "network", "screen"}:
         raise ToolError("denied", "Forbidden action")
+    if getattr(session, "review", None) and not is_observation(tool):
+        raise ToolError("verification_required", "Only approved window observations are allowed")
     if session.unresolved and tool.effect in ("input", "write"):
         raise ToolError("denied", "Check unresolved writes before starting a new session")
     if session.verifier:
@@ -119,6 +122,10 @@ async def authorize(session, tool, call, skip, meta):
     return args
 
 
+def is_observation(tool):
+    return tool.source == "mcp:computer-use" and tool.effect == "screen" and tool.prepare is not None
+
+
 async def dispatch(session, call, table, skip):
     """An acknowledged call gets one output. Interrupted writes remain unresolved."""
     name, cid = call["name"], call["call_id"]
@@ -126,9 +133,12 @@ async def dispatch(session, call, table, skip):
     meta = dict(name=name, call_id=cid, source=tool.source if tool else "unknown")
     session.emit("tool.request", **meta)
     begin, started = session.tick(), False
+    review = None
     hooks = getattr(session, "cfg", {}).get("_hooks")
     try:
         args = await authorize(session, tool, call, skip, meta)
+        if tool.review:
+            review = tool.review(cid, args, tool.prepare(**args))
         try:
             session.emit(
                 "tool.start",
@@ -146,16 +156,30 @@ async def dispatch(session, call, table, skip):
             budget = 95
         async with asyncio.timeout(budget):
             data = await tool.handler(**args)
+        if review and review.expect:
+            session.review = review
+            session.uncertain.add(cid)
+            data = dict(verification="observe_required", **data)
+        elif getattr(session, "review", None) and is_observation(tool):
+            check = session.review
+            if check.matches(tool.name, tool.prepare(**args), data):
+                session.emit("tool.reviewed", call_id=check.cid, evidence=cid)
+                session.uncertain.discard(check.cid)
+                session.review = None
+                data = dict(verification="matched", **data)
+            else:
+                data = dict(verification="unconfirmed", **data)
         result, short = output(cid, dict(data, ok=True), limit=tool.output_limit)
         if session.verifier:
             session.verifier.record(name, args, data)
         if tool.source == "builtin" and data.get("exit_code") is not None:
             meta["exit_code"] = data["exit_code"]
-        session.emit("tool.end", status="ok", truncated=short, duration=session.tick() - begin, **meta)
+        status = "awaiting_review" if review and review.expect else "ok"
+        session.emit("tool.end", status=status, truncated=short, duration=session.tick() - begin, **meta)
         session.history.append(result)
         session.pending.pop(cid, None)
         if hooks:
-            await hooks.emit("after_tool", name, "ok")
+            await hooks.emit("after_tool", name, status)
         return True
     except (asyncio.CancelledError, KeyboardInterrupt):
         if cid in session.pending and started and tool.effect in ("input", "write"):
@@ -173,7 +197,13 @@ async def dispatch(session, call, table, skip):
         code = "unknown_effect" if uncertain else error.code
         if code == "denied":
             session.emit("policy.decision", decision="deny", **meta)
-        close_call(session, call, code, str(error))
+        if uncertain:
+            session.uncertain.add(cid)
+        if uncertain and review:
+            session.review = review
+            close_call(session, call, code, "Observe only. Never repeat the action.", cause=error.code)
+        else:
+            close_call(session, call, code, str(error))
         if hooks:
             await hooks.emit("tool_error", name[:128], code)
         if code == "missing_key":
@@ -196,15 +226,15 @@ async def dispatch(session, call, table, skip):
             ):
                 raise Stop(3, f"denied · {error} · yoke doctor")
             raise Stop(3, code)
-        if uncertain:
-            session.uncertain.add(cid)
+        if uncertain and review:
+            return False
         if uncertain or error.terminal:
             raise Stop(4, code + (": " + str(error) if code == "verification_required" else ""))
         return False
 
 
-def close_call(session, call, code, message):
+def close_call(session, call, code, message, **details):
     cid = call["call_id"]
-    session.history.append(output(cid, dict(ok=False, error=code, message=message))[0])
+    session.history.append(output(cid, dict(ok=False, error=code, message=message, **details))[0])
     session.pending.pop(cid, None)
     session.emit("tool.end", name=call["name"], call_id=cid, status=code)

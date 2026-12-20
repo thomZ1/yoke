@@ -56,7 +56,8 @@ class Events:
                     if row.get("effect") in ("input", "write") and row["type"] == "tool.start":
                         pending.add(key)
                     elif row["type"] == "tool.reviewed" or (
-                        row["type"] == "tool.end" and row["status"] != "unknown_effect"
+                        row["type"] == "tool.end"
+                        and row["status"] not in ("unknown_effect", "awaiting_review")
                     ):
                         pending.discard(key)
         if pending:
@@ -79,7 +80,7 @@ class Events:
         fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "a") as log:
             print(dump({k: v for k, v in row.items() if k != "answer"}), file=log, flush=True)
-            if event in ("tool.start", "tool.end"):
+            if event in ("tool.start", "tool.end", "tool.reviewed"):
                 os.fsync(log.fileno())
         if self.observer:
             self.observer(row)
