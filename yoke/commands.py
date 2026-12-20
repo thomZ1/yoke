@@ -23,6 +23,7 @@ COMMANDS = {
     "hooks": "查看或切换外部插件",
     "computer": "电脑控制与授权",
     "task": "长任务计划、证据与检查点",
+    "jobs": "后台任务 · logs / wait / stop",
     "compact": "整理历史，保留近期步骤",
     "new": "开始空白对话",
     "help": "键盘与操作说明",
@@ -201,7 +202,7 @@ async def execute(ui, text):
             "Enter 发送或选择 · Ctrl+J 换行 · Esc 关闭或中断 · PgUp/PgDn 翻页 · Ctrl+D 退出\n"
             "/provider help 服务商管理 · /model [服务商] 模型 · /effort 思考强度\n"
             "/task 长任务计划 · /memory add 项目记忆 · /fork 分支名 · /hooks 插件 · /computer 电脑控制\n"
-            "/permissions 工具级沙箱 · /settings save 保存偏好"
+            "/jobs 后台任务 · /permissions 工具级沙箱 · /settings save 保存偏好"
         )
         return
     if name == "provider" and value in ("add", "edit", "import", "check", "models", "help"):
@@ -217,6 +218,10 @@ async def execute(ui, text):
         from .tasks import manage
 
         return await manage(ui, args)
+    if name == "jobs":
+        from .runner import jobs_command
+
+        return await jobs_command(ui, args)
     if name in ("memory", "fork", "hooks", "computer"):
         from .workflow_commands import manage
 

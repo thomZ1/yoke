@@ -64,7 +64,9 @@ _SHELL = r"""
 """
 
 
-def argv(root: Path, temp: Path, command: str, *, proxy_port=None, install=False) -> list[str]:
+def argv(
+    root: Path, temp: Path, command: str, *, proxy_port=None, install=False, listener_fd=None
+) -> list[str]:
     if not available():
         raise ValueError("macOS sandbox-exec is required")
     root, temp = root.resolve(strict=True), temp.resolve(strict=True)
@@ -85,6 +87,12 @@ def argv(root: Path, temp: Path, command: str, *, proxy_port=None, install=False
         mode = _GIT + r'(deny file-read* (regex #"/[.][Vv][Ee][Nn][Vv](/|$)"))'
     else:
         program = ["/bin/sh", "-c", command]
+        if listener_fd is not None:
+            from .loopback import program as wsgi
+
+            if proxy_port is not None or install:
+                raise ValueError("WSGI jobs cannot install or use a proxy")
+            program = wsgi(command, listener_fd)
         if install:
             if not valid:
                 raise ToolError("denied", "Expected an existing local virtual environment")

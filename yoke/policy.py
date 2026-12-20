@@ -163,7 +163,7 @@ class Policy:
 
     def needs_approval(self, tool, args):
         if tool.source == "builtin":
-            if tool.name == "process_poll":
+            if tool.name in ("process_poll", "process_list", "process_wait", "process_logs"):
                 return False
             if tool.name == "shell" and self.approval != "always":
                 from .sandbox import git_query
