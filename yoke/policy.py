@@ -45,6 +45,13 @@ class Policy:
         settings = session.cfg.get("terminal", {})
         if not isinstance(settings, dict):
             raise ValueError("Expected [terminal] configuration")
+        self.desktop = None
+        from .imports import dynamic_desktop
+
+        if dynamic_desktop(session.cfg) and not session.cfg.get("_child"):
+            from .desktop_policy import DesktopPolicy
+
+            self.desktop = DesktopPolicy(session.cfg.get("computer", {}))
         self.grants = set()
         self.approval = session.cfg.get("shell", {}).get("approval", "on-request")
         if self.approval not in ("always", "on-request", "auto"):
@@ -75,12 +82,16 @@ class Policy:
         return {name: name not in self.disabled_mcp for name in sorted(names)}
 
     def toggle_plugin(self, name):
+        if self.desktop and name == "computer":
+            self.desktop.reset()
         if name not in self.plugins():
             raise ValueError("Unknown plugin")
         self.disabled_plugins.symmetric_difference_update({name})
         return name not in self.disabled_plugins
 
     def toggle_server(self, name):
+        if self.desktop and name == "computer-use":
+            self.desktop.reset()
         if name not in self.servers():
             raise ValueError("Unknown MCP server")
         self.disabled_mcp.symmetric_difference_update({name})

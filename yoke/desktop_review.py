@@ -72,6 +72,7 @@ class DesktopChecks:
         self.apps, self.elements = apps, []
 
     def attach(self, name, tool):
+        tool.checks = self
         if name == "get_window_state":
             observe = tool.handler
 
@@ -107,7 +108,7 @@ class DesktopChecks:
                 properties=dict(
                     closed={"const": True},
                     title=text,
-                    app={"enum": sorted(self.apps)},
+                    app={"enum": sorted(self.apps)} if self.apps is not None else text,
                     value={"type": "string"},
                 ),
                 additionalProperties=False,

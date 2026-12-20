@@ -17,7 +17,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import McpError
 
 from .core import Tool, ToolError
-from .imports import Discover
+from .imports import Discover, DynamicDesktop
 
 
 class _StartupError(ValueError):
@@ -102,12 +102,15 @@ class _Server:
         if "allowed_apps" in config:
             raise _StartupError("use allowed_apps in [mcp_servers.computer-use] only")
         self.scope = None
-        if name == "computer-use" and config.get("_apps"):
+        self.dynamic = isinstance(config, DynamicDesktop)
+        if name == "computer-use" and (self.dynamic or config.get("_apps")):
             from .desktop_mcp import WindowScope
             from .desktop_review import DesktopChecks
 
-            self.scope = WindowScope(config["_apps"])
-            self.checks = DesktopChecks(config["_apps"])
+            self.scope = WindowScope(
+                config.get("_apps"), config.get("windows") if self.dynamic else None
+            )
+            self.checks = DesktopChecks(config.get("_apps"))
         self.allowed = set(_strings(config, "tools"))
         self.discover = config.get("_discover")
         if not isinstance(self.discover, Discover):
@@ -187,6 +190,10 @@ class _Server:
                     self.checks.attach(item.name, tool)
             if tool:
                 self.tools.append(tool)
+        if self.dynamic and self.tools:
+            from .desktop_apps import app_tools
+
+            self.tools.extend(app_tools())
         self.loaded = generation
 
     def bind(self, item, generation):

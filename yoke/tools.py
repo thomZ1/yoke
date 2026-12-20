@@ -104,6 +104,11 @@ async def authorize(session, tool, call, skip, meta):
         await hooks.emit("before_tool", name)
     resource = tool.prepare(**args) if tool.prepare else None
     ask = policy.needs_approval(tool, args) if policy else tool.effect != "read"
+    desktop = tool.source == "mcp:computer-use" and getattr(policy, "desktop", None)
+    if desktop:
+        from . import desktop_access
+
+        ask = desktop_access.decision(session, tool, args, resource, meta)
     grant = policy.grant_key(tool, args, resource) if policy else None
     if grant and grant in policy.grants:
         ask = False
@@ -119,6 +124,8 @@ async def authorize(session, tool, call, skip, meta):
             raise ToolError("denied", "Target changed")
         if allowed == "session" and grant:
             policy.grants.add(grant)
+    if desktop:
+        desktop_access.commit(session, tool, resource, ask, meta)
     return args
 
 
@@ -138,7 +145,8 @@ async def dispatch(session, call, table, skip):
     try:
         args = await authorize(session, tool, call, skip, meta)
         if tool.review:
-            review = tool.review(cid, args, tool.prepare(**args))
+            target = tool.prepare(**args)
+            review = tool.review(cid, args, target)
         try:
             session.emit(
                 "tool.start",
@@ -156,6 +164,12 @@ async def dispatch(session, call, table, skip):
             budget = 95
         async with asyncio.timeout(budget):
             data = await tool.handler(**args)
+        if (
+            tool.review
+            and "action" in meta
+            and name in ("mcp__computer-use__set_value", "mcp__computer-use__type_text")
+        ):
+            session.policy.desktop.edited(target)
         if review and review.expect:
             session.review = review
             session.uncertain.add(cid)

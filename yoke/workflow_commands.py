@@ -31,9 +31,15 @@ async def manage(ui, name, args):
 
         if desktop_mcp(s.cfg):
             if args == ["revoke"]:
+                if s.policy.desktop:
+                    s.policy.desktop.reset()
                 s.policy.disabled_mcp.add("computer-use")
                 return ui.note("本会话已禁用 computer-use MCP · 未修改系统授权")
             count = sum(t.source == "mcp:computer-use" for t in s.policy.visible_tools())
+            if s.policy.desktop:
+                from .desktop_commands import manage_desktop
+
+                return manage_desktop(ui, args, count)
             return ui.note(
                 f"computer-use MCP · {count} 个可用工具 · 逐次审批 · 应用权限由驱动管理\n"
                 "/computer revoke 禁用 · /mcp computer-use 切换 · /plugins 查看电脑控制"

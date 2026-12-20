@@ -26,13 +26,19 @@ def _target(apps, pid, window_id):
 
         requested = pid if isinstance(pid, str) else None
         if requested:
-            if requested not in apps:
+            if apps is not None and requested not in apps:
                 raise ValueError
             (app,) = App.runningApplicationsWithBundleIdentifier_(requested)
             pid = app.processIdentifier()
         app = App.runningApplicationWithProcessIdentifier_(pid)
         bundle = app.bundleIdentifier()
-        if bundle not in apps or (requested and bundle != requested) or app.isTerminated():
+        if apps is None:
+            from .desktop_apps import verify
+
+            verify(bundle, app.bundleURL().path())
+        elif bundle not in apps:
+            raise ValueError
+        if (requested and bundle != requested) or app.isTerminated():
             raise ValueError
         if window_id is not None:
             (window,) = Quartz.CGWindowListCopyWindowInfo(
@@ -63,7 +69,8 @@ def _only_window(pid, window_id):
 
 
 class WindowScope:
-    def __init__(self, apps):
+    def __init__(self, apps, windows=None):
+        self.windows = windows or {}
         self.apps = apps
         self.snapshot = None
 
@@ -96,7 +103,10 @@ class WindowScope:
             }
         if listing:
             fields["title_contains"] = {"type": "string", "minLength": 1, "maxLength": 256}
-            fields["pid"] = {"anyOf": [number, {"type": "string", "enum": sorted(self.apps)}]}
+            app = {"type": "string", "minLength": 1, "maxLength": 255}
+            if self.apps is not None:
+                app["enum"] = sorted(self.apps)
+            fields["pid"] = {"anyOf": [number, app]}
             tool.description = "List windows by PID or exact allowed bundle ID of one running app. Use title_contains for a known title."
         else:
             fields.update(pid=number, window_id=number)
@@ -113,6 +123,10 @@ class WindowScope:
 
         def prepare(pid, window_id=None, element_token=None, **args):
             target = _target(self.apps, pid, window_id)
+            if self.windows:
+                only = self.windows.get(target["bundle_id"])
+                if not only or (not listing and only != window_id):
+                    raise ToolError("denied", "App or window outside configured scope")
             foreground = args.get("delivery_mode") == "foreground"
             if foreground:
                 if element_token or name not in ("hotkey", "press_key"):
@@ -147,14 +161,15 @@ class WindowScope:
                 self.snapshot = None
             title = args.pop("title_contains", None)
             result = await send(**args)
-            if listing and title:
+            if listing and (title or self.windows):
                 # Discard unfiltered text, even if the server also supplied structured data.
                 rows = (result.get("structuredContent") or {}).get("windows", [])
                 matches = [
                     row
                     for row in rows
                     if row.get("pid") == target["pid"]
-                    and title.casefold() in (row.get("title") or "").casefold()
+                    and (not self.windows or row.get("window_id") == self.windows[target["bundle_id"]])
+                    and (not title or title.casefold() in (row.get("title") or "").casefold())
                 ]
                 return {"structuredContent": {"windows": matches}, "content": [], "isError": False}
             if name == "get_window_state":
