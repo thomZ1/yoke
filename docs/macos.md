@@ -6,6 +6,8 @@
 
 按[示例](../examples/cua.toml)自定义应用标识和工具。迁移时替换旧的 `[computer]` 与同名 MCP 表。显式禁用 `[mcp_servers.computer-use]` 会阻止自动发现。`/computer revoke` 仅禁用当前会话。系统权限由 Cua Driver 单独持有，在系统设置中管理。
 
+窗口快捷键若标明 foreground，批准后目标窗口可能临时切到前台。请先核对应用、窗口和按键。操作支持 `expect` 时可声明期望的控件值、窗口关闭或指定应用新窗口的准确标题。后续读取单独审批。收到 `unknown_effect` 时先核查，避免重复执行。控件树中的值无法证明文件已落盘。详见[多窗口实测](17-desktop-recovery.md)。
+
 ## 显式启用旧版 AX 适配器
 
 若仍要使用旧版 AX，设置 `[computer]` 下的 `enabled=true`、`local_apps=true` 和 `app="TextEdit"`。
