@@ -139,7 +139,9 @@ async def test_post_observation_scope_and_no_input_retry(lab, monkeypatch, mode)
     with pytest.raises(ToolError):
         await act.handler(**args)
     assert [c["op"] for c in calls].count("act") == 1
-    assert [c["op"] for c in calls].count("observe") == 1 + int(mode in ("success", "revoked", "fail"))
+    assert [c["op"] for c in calls].count("observe") == 1 + int(
+        mode in ("success", "revoked")
+    ) + 2 * int(mode == "fail")
 
 
 async def test_permissions_without_settings_window(monkeypatch):
@@ -200,3 +202,22 @@ async def test_focus_loss_never_replays_a_key(lab, monkeypatch):
             )
         assert err.value.code == "stale_frame"
     assert [c["op"] for c in calls].count("act") == 1
+
+
+async def test_transient_read_retries_only_same_window(lab, monkeypatch):
+    _, observe, _ = lab
+    observe.prepare("Calculator", 5, False)
+    original = native.rpc
+    reads = []
+
+    def disappear_once(req):
+        reads.append(dict(req))
+        if len(reads) == 1:
+            raise ToolError("stale_frame", "temporarily not visible")
+        return original(req)
+
+    monkeypatch.setattr(native, "rpc", disappear_once)
+    result = await observe.handler("Calculator", 5, False)
+    assert result["window_id"] == 5
+    assert len(reads) == 2 and reads[0] == reads[1]
+    assert reads[0]["op"] == "observe"

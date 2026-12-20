@@ -326,7 +326,7 @@ async def start(args):
                             k for k, v in cfg.get("mcp", {}).items() if not v.get("enabled", True)
                         ],
                         search=cfg.get("web", {}).get("provider"),
-                        computer="YokeControl" if native else cfg.get("computer", {}).get("app"),
+                        computer="YokeControl2" if native else cfg.get("computer", {}).get("app"),
                         helper=helper,
                         standalone=cfg["standalone"],
                         macos=capabilities() if sys.platform == "darwin" else None,

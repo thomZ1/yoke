@@ -100,7 +100,7 @@ def computer_status(cfg, visible):
 
     backends = []
     if "computer_apps" in visible:
-        backends.append("YokeControl · 原生 Helper")
+        backends.append("YokeControl2 · 原生 Helper")
     if "computer_app_status" in visible:
         backends.append("macOS 应用")
     if "mcp__browser__browser_navigate" in visible:

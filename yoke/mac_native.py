@@ -256,9 +256,19 @@ def native_tools(config, vision, grants=None):
             raise ToolError("denied", "Missing observation approval")
         return await capture(req, app)
 
-    async def capture(req, app):
+    async def capture(req, app, grant=None):
         nonlocal frame
-        data = await asyncio.to_thread(rpc, req)
+        # macOS can briefly hide an AX window during activation. Retry reads
+        # only, keeping the exact approved PID, window and observation mode.
+        try:
+            data = await asyncio.to_thread(rpc, req)
+        except ToolError as exc:
+            if exc.code != "stale_frame":
+                raise
+            await asyncio.sleep(0.25)
+            if grant and grant not in grants:
+                raise ToolError("denied", "Observation revoked")
+            data = await asyncio.to_thread(rpc, req)
         if (data.get("pid"), data.get("window_id")) != (req["pid"], req["window_id"]):
             raise ToolError("stale_frame", "Window changed")
         # Optional title-only views keep private sidebar entries out of model context.
@@ -267,6 +277,7 @@ def native_tools(config, vision, grants=None):
         if app in private:
             controls[:] = [c for c in controls if c.get("role") == "AXWindow"]
             data["partial"] = True
+            data["visibility"] = "Title only. Screenshots are disabled. Use visual=false."
         if req["path"] == _BUILTINS["System Settings"]:
             data["helper_permissions"] = await asyncio.to_thread(status)
             data["read_only"] = True
@@ -335,7 +346,12 @@ def native_tools(config, vision, grants=None):
             and grant in grants
         ):
             try:
-                fresh = await capture(req, Path(req["path"]).stem)
+                # Let the rename field or edited-document title settle.
+                if args["action"] in ("key", "fill", "type"):
+                    await asyncio.sleep(0.6)
+                if grant not in grants:
+                    raise ToolError("denied", "Observation revoked")
+                fresh = await capture(req, Path(req["path"]).stem, grant)
                 if grant in grants:
                     return dict(response, **fresh, verify="Check the new frame before continuing.")
                 frame = None
@@ -350,6 +366,9 @@ def native_tools(config, vision, grants=None):
             verify="Observe again before claiming success. If closed, list windows and recover.",
         )
 
+    observation = "Use visual=false for AX and keys. Use visual=true only for pixels."
+    if private:
+        observation += " Screenshots forbidden for: " + ", ".join(private) + "."
     arguments = schema(frame_id=str, action=str, ref=int, text=str, x=int, y=int, end_x=int, end_y=int)
     arguments["properties"]["action"]["enum"] = list(_ACTIONS)
     return [
@@ -366,7 +385,7 @@ def native_tools(config, vision, grants=None):
         ),
         Tool(
             "computer_window_observe",
-            "Use visual=false for AX and keys. Use visual=true only for pixels. Verify each result.",
+            observation,
             schema(app=str, window_id=int, visual=bool),
             "screen",
             observe,
