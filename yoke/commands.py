@@ -22,6 +22,7 @@ COMMANDS = {
     "fork": "从当前对话创建命名分支",
     "hooks": "查看或切换外部插件",
     "computer": "电脑控制与授权",
+    "worktree": "隔离开发、独立审查与合入",
     "task": "长任务计划、证据与检查点",
     "jobs": "后台任务 · logs / wait / stop",
     "compact": "整理历史，保留近期步骤",
@@ -214,6 +215,10 @@ async def execute(ui, text):
     if not s and name not in ("model", "provider"):
         ui.warn("未连接模型，请使用 /model 选择可用服务。")
         return
+    if name == "worktree":
+        from .worktrees import manage
+
+        return await manage(ui, args)
     if name == "task":
         from .tasks import manage
 
