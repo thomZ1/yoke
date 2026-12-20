@@ -12,7 +12,7 @@ import pytest
 from yoke.core import Session
 from yoke.local import SkillStore, local_tools
 from yoke.mcp_bridge import mcp_tools
-from yoke.runtime import configuration, connect
+from yoke.runtime import configuration, configure_web, connect
 from yoke.web import web_tools
 
 
@@ -30,8 +30,9 @@ async def route():
         standalone=True,
     )
     web = user.get("web", {})
-    if web.get("provider") == "responses" and web.get("enabled", True):
-        cfg["web"] = dict(provider="responses", fetch_hosts=["www.python.org"])
+    if web.get("provider") in {"auto", "responses"} and web.get("enabled", True):
+        cfg["web"] = dict(provider=web["provider"], fetch_hosts=["www.python.org"])
+        configure_web(cfg, {}, pytest.fail)
     async with AsyncExitStack() as stack:
         model = await connect(stack, cfg, None, {}, {})
         yield model, cfg.get("web"), stack
@@ -87,7 +88,7 @@ async def test_registry_skill_and_mcp(tmp_path):
 
 async def test_hosted_search_and_open():
     async with route() as (_, web, _):
-        assert web, "Requires web.provider=responses"
+        assert web, "Requires web.provider=auto or responses"
         search, fetch = web_tools(web)
         url = "https://www.python.org/downloads/release/python-3120/"
         row = await search.handler("site:www.python.org/downloads/release/python-3120 Python 3.12.0", 5)

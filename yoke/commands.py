@@ -344,7 +344,9 @@ async def execute(ui, text):
     elif name == "status":
         cfg = s.cfg
         visible = {t.name for t in policy.visible_tools()}
-        search = "逐次确认" if "web_search" in visible else "不可用"
+        search = "不可用"
+        if "web_search" in visible:
+            search = f"{cfg.get('web', {}).get('provider', 'brave')} · 逐次确认"
         computer = computer_status(cfg, visible)
         shell = (
             f"Seatbelt · {policy.approval} · {cfg.get('shell', {}).get('timeout', 120)}s"

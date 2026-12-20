@@ -136,9 +136,22 @@ def configure_web(cfg, prefs, warn):
         cfg.pop("web", None)
         return
     search = web.setdefault("provider", "brave")
-    if search not in ("codex", "chatgpt", "responses", "brave"):
+    if search == "auto":
+        options = cfg.get("providers", {}).get(provider, {})
+        if provider == "chatgpt" and not disabled:
+            search = "chatgpt"
+        elif (
+            provider not in ("chatgpt", "codex")
+            and options.get("protocol", "responses" if options.get("base_url") else None) == "responses"
+        ):
+            search = "responses"
+        else:
+            cfg.pop("web")
+            return
+        web.update(provider=search, _hosted_results=True)
+    elif search not in ("codex", "chatgpt", "responses", "brave"):
         raise ValueError("Unknown web provider")
-    if search == "responses":
+    elif search == "responses":
         options = cfg.get("providers", {}).get(provider, {})
         if provider in ("codex", "chatgpt") or options.get("protocol", "responses") != "responses":
             warn("Responses search inactive on this provider.")
