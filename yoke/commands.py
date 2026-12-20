@@ -22,6 +22,7 @@ COMMANDS = {
     "fork": "从当前对话创建命名分支",
     "hooks": "查看或切换外部插件",
     "computer": "电脑控制与授权",
+    "task": "长任务计划、证据与检查点",
     "compact": "整理历史，保留近期步骤",
     "new": "开始空白对话",
     "help": "键盘与操作说明",
@@ -199,7 +200,7 @@ async def execute(ui, text):
             "Tab 切换 Build / Plan · / 筛选命令 · Ctrl+P 命令面板 · ↑↓ 选择或翻历史\n"
             "Enter 发送或选择 · Ctrl+J 换行 · Esc 关闭或中断 · PgUp/PgDn 翻页 · Ctrl+D 退出\n"
             "/provider help 服务商管理 · /model [服务商] 模型 · /effort 思考强度\n"
-            "/memory add 项目记忆 · /fork 分支名 · /hooks 插件 · /computer 电脑控制\n"
+            "/task 长任务计划 · /memory add 项目记忆 · /fork 分支名 · /hooks 插件 · /computer 电脑控制\n"
             "/permissions 工具级沙箱 · /settings save 保存偏好"
         )
         return
@@ -212,6 +213,10 @@ async def execute(ui, text):
     if not s and name not in ("model", "provider"):
         ui.warn("未连接模型，请使用 /model 选择可用服务。")
         return
+    if name == "task":
+        from .tasks import manage
+
+        return await manage(ui, args)
     if name in ("memory", "fork", "hooks", "computer"):
         from .workflow_commands import manage
 

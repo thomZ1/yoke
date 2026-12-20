@@ -206,6 +206,13 @@ async def interact(session, args):
             return 0
         if args.command == "chat" and text.startswith("/"):
             match text.split():
+                case ["/task", *values]:
+                    from .tasks import command
+
+                    try:
+                        print(command(session, values))
+                    except ValueError as exc:
+                        warn(str(exc))
                 case ["/context"]:
                     print(dump(memory.stats()))
                 case ["/compact"]:

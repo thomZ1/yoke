@@ -1,6 +1,7 @@
 """Bound request history without changing tool execution or replaying a step."""
 
 from .sessions import Snapshot
+from .tasks import request_history
 from .tools import Stop, dump
 
 
@@ -74,9 +75,17 @@ class Context:
         self.compactions = 0
         self.snapshot = Snapshot(session.cfg) if session.cfg.get("session") is not None else None
 
-    def save(self):
+    def save(self, inflight=None):
         if self.snapshot:
-            self.snapshot.save(self.session)
+            self.snapshot.save(self.session, inflight)
+
+    def checkpoint(self, name):
+        s = self.session
+        if s.task and name != "task_step" and s.history[-1].get("type") == "function_call_output":
+            recent = s.task.setdefault("recent", [])
+            recent.append([name, _excerpt(s.history[-1])])
+            del recent[:-6]
+        self.save()
 
     def restore(self):
         if self.snapshot:
@@ -157,15 +166,15 @@ class Context:
 
     async def request(self, specs):
         session = self.session
-        size = _size(session.history, specs)
+        size = _size(request_history(session), specs)
         if size > session.cfg.get("context_bytes", 12_000_000):
             raise Stop(5, "context_limit")
         if self.auto and size >= self.window * self.threshold * 3:
             await self.compact(specs)
         try:
-            return await session.model(session.history.copy(), specs)
+            return await session.model(request_history(session), specs)
         except Stop as error:
             if error.reason != "context_overflow" or not self.auto or not await self.compact(specs):
                 raise
             session.emit("context.retry")
-            return await session.model(session.history.copy(), specs)
+            return await session.model(request_history(session), specs)

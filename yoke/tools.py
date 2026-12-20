@@ -152,6 +152,8 @@ async def dispatch(session, call, table, skip):
             )
         except OSError:
             raise ToolError("audit_failure", "Failed to record action", True)
+        if tool.effect in ("input", "write") and getattr(session, "memory", None):
+            session.memory.save(cid)
         started = True
         budget = session.cfg.get("tool_seconds", 15)
         if tool.source == "builtin" and name in ("shell", "shell_network", "pip_install"):

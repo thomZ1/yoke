@@ -4,6 +4,7 @@ import asyncio
 import time
 from datetime import datetime
 
+from . import tasks
 from .context import Context
 from .policy import Policy
 from .tools import Stop, Tool, ToolError, close_call, dispatch, dump, is_observation, output, schema
@@ -36,6 +37,7 @@ class Session:
             from .agents import parallel_tool
 
             self.tools.append(parallel_tool(self))
+        self.task = None
         self.policy = Policy(self)
         self.history = [self.instructions()]
         self.ids = set()
@@ -135,7 +137,7 @@ class Session:
         self.pending, self.uncertain = {}, set()
         self.emit("turn.start")
         try:
-            async with asyncio.timeout(self.cfg.get("turn_seconds", 1800)):
+            async with asyncio.timeout(tasks.budget(self.task, self.cfg.get("turn_seconds", 1800))):
                 answer = await self.loop(text)
             code = 4 if self.review else 0
         except Stop as stop:
@@ -154,6 +156,7 @@ class Session:
             close_call(self, call, "unknown_effect" if cid in self.uncertain else "skipped", answer)
         if self.uncertain:
             self.unresolved.update(self.uncertain)
+            self.uncertain.clear()
             answer += " — unresolved action, check before retry"
             self.review = None
         self.emit(
@@ -228,6 +231,8 @@ class Session:
         if hasattr(self.external, "refresh"):
             await self.external.refresh()
         tools = self.policy.visible_tools()
+        if self.task and not self.unresolved and self.policy.sandbox != "strict":
+            tools.append(tasks.task_step(self))
         table = {t.name: t for t in tools}
         if len(table) != len(tools):
             raise Stop(2, "duplicate tool")
@@ -256,7 +261,13 @@ class Session:
         for call in calls:
             tool = table.get(call["name"])
             action = tool is not None and tool.effect == "input" and tool.name != "desktop_request"
+            if self.task:
+                if not self.task["remaining"]:
+                    raise Stop(5, "task_call_limit")
+                self.task["remaining"] -= 1
             ok = await dispatch(self, call, table, failed or (acted and action))
+            if self.memory.snapshot:
+                self.memory.checkpoint(call["name"])
             failed |= not ok
             acted |= action
 

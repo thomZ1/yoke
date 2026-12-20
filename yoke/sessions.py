@@ -1,4 +1,4 @@
-"""Private, opt-in, end-of-turn snapshots. No configuration or credentials."""
+"""Private, opt-in snapshots. Preserve paired tool outputs even across a crash."""
 
 import fcntl
 import hashlib
@@ -50,17 +50,34 @@ class Snapshot:
         session.history[1:] = state["history"]
         session.ids = set(state["ids"])
         session.unresolved = set(state["unresolved"])
+        session.task = state.get("task")
         self.archive = state["archive"]
         self.revision = revision
         return len(self.archive)
 
-    def save(self, session):
+    def save(self, session, inflight=None):
+        # A killed process cannot finish its current batch. Close each outstanding
+        # call in the on-disk copy only. A possible write freezes subsequent writes.
+        unresolved = session.unresolved | getattr(session, "uncertain", set())
+        if inflight:
+            unresolved.add(inflight)
+        history = session.history[1:]
+        for cid in getattr(session, "pending", {}):
+            error = "unknown_effect" if cid in unresolved else "interrupted"
+            history.append(
+                dict(
+                    type="function_call_output",
+                    call_id=cid,
+                    output=json.dumps(dict(ok=False, error=error)),
+                )
+            )
         state = dict(
+            task=session.task,
             binding=self.binding,
-            history=session.history[1:],
+            history=history,
             archive=self.archive,
             ids=sorted(session.ids),
-            unresolved=sorted(session.unresolved),
+            unresolved=sorted(unresolved),
         )
         self._check()
         root = self.path.parent
