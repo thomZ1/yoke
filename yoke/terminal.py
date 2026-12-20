@@ -213,8 +213,8 @@ class Terminal:
             self.editor.buffer.history = InMemoryHistory()
             self.editor.buffer.reset(document=pending_text)
             self.draft = None
-            self.note("已开启新对话 · 未转发上一段历史")
             await old.close()
+            self.note("已开启新对话 · 未转发上一段历史")
         if len(session.history) > 1:
             self.note(f"已恢复 {session.cfg['session']} · {len(session.history)} 条上下文记录")
         self.refresh()

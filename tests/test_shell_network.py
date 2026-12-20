@@ -98,6 +98,14 @@ async def test_registered_developer_tools(tmp_path):
             "process_write",
             "process_stop",
         }
+        assert {t.name for t in tools if t.effect == "read"} == {
+            "process_list",
+            "process_logs",
+            "process_wait",
+        }
+        policy.set_mode("plan")
+        assert not policy.visible_tools()
+        policy.set_mode("build")
         policy.set_sandbox("read-only")
         assert not policy.visible_tools()
         policy.set_sandbox("workspace")

@@ -140,6 +140,8 @@ class Policy:
             return False
         if tool.source.startswith("mcp:") and tool.source[4:] in self.disabled_mcp:
             return False
+        if _plugin(tool) == "shell" and (self.sandbox != "workspace" or self.mode != "build"):
+            return False
         if self.sandbox == "strict":
             return (
                 tool.source == "builtin"
@@ -163,7 +165,7 @@ class Policy:
 
     def needs_approval(self, tool, args):
         if tool.source == "builtin":
-            if tool.name in ("process_poll", "process_list", "process_wait", "process_logs"):
+            if tool.name == "process_poll":
                 return False
             if tool.name == "shell" and self.approval != "always":
                 from .sandbox import git_query
