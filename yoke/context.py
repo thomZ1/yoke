@@ -94,7 +94,7 @@ class Context:
         branch.save(session)
         self.snapshot = branch
         session.cfg["session"] = label
-        session.policy.grants.clear()
+        session.policy.revoke()
 
     def stats(self):
         tools = self.session.policy.visible_tools()

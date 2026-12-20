@@ -149,8 +149,7 @@ class Session:
         except Exception as exc:
             code, answer = 4, type(exc).__name__
         finally:
-            if self.policy.desktop:
-                self.policy.desktop.end_turn()
+            self.policy.end_turn()
         for cid, call in list(self.pending.items()):
             close_call(self, call, "unknown_effect" if cid in self.uncertain else "skipped", answer)
         if self.uncertain:

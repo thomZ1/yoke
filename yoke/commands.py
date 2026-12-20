@@ -275,7 +275,7 @@ async def execute(ui, text):
     if name in ("mode", "permissions") or (name == "plugins" and value == "shell"):
         from .runner import stop_all
 
-        policy.grants.clear()
+        policy.revoke()
         await stop_all(s.tools)
     if name == "tools":
         tool = (await s.catalog()).get(value)
@@ -287,6 +287,8 @@ async def execute(ui, text):
         policy.set_mode(value.lower())
         ui.note(f"模式 · {value.title()} · {MODES[policy.mode]}")
     elif name == "permissions":
+        if value == "revoke":
+            return ui.note("已撤销临时工具授权并停止后台进程 · 已保存配置不变")
         policy.set_sandbox(value)
         ui.note(f"工具沙箱 · {value} · {PERMISSIONS[value]}")
     elif name in ("plugins", "mcp"):

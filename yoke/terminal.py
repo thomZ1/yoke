@@ -296,6 +296,12 @@ class Terminal:
         keys = KeyBindings()
         buffer = self.editor.buffer
 
+        @keys.add("t", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
+        @keys.add("T", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
+        def task_grant(event):
+            if not self.decision.done():
+                self.decision.set_result("task")
+
         @keys.add("a", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
         @keys.add("A", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
         def remember(event):
@@ -319,7 +325,10 @@ class Terminal:
             if self.changing:
                 return
             text = self.text.strip()
-            if text == "/computer stop" and self.task:
+            if text in ("/computer stop", "/computer takeover") and self.task:
+                if text.endswith("takeover") and self.session:
+                    self.session.policy.takeover = True
+                    self.note("已接管 · /computer resume 交还控制")
                 if self.session and self.session.policy.desktop:
                     self.session.policy.desktop.revoke()
                 self.task.cancel()
@@ -374,6 +383,15 @@ class Terminal:
             sign = 1 if up != bool(self.decision) else -1
             limit = view.scroll_limit(self.state, w, h)
             self.state["scroll"] = min(limit, max(0, self.state["scroll"] + sign * max(1, h - 4)))
+
+        @keys.add("c-g")
+        def takeover(event):
+            if self.session and self.session.policy.desktop:
+                self.session.policy.takeover = True
+                self.session.policy.desktop.revoke()
+                self.note("已接管 · /computer resume 交还控制")
+                if self.task:
+                    self.task.cancel()
 
         @keys.add("escape")
         @keys.add("c-c")

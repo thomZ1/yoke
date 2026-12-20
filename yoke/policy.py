@@ -53,6 +53,8 @@ class Policy:
 
             self.desktop = DesktopPolicy(session.cfg.get("computer", {}))
         self.grants = set()
+        self.task_grants = set()
+        self.takeover = False
         self.approval = session.cfg.get("shell", {}).get("approval", "on-request")
         if self.approval not in ("always", "on-request", "auto"):
             raise ValueError("shell.approval must be always, on-request or auto")
@@ -97,7 +99,35 @@ class Policy:
         self.disabled_mcp.symmetric_difference_update({name})
         return name not in self.disabled_mcp
 
+    def revoke(self):
+        self.grants.clear()
+        self.task_grants.clear()
+        if self.desktop:
+            self.desktop.reset()
+
+    def end_turn(self):
+        self.task_grants.clear()
+        if self.desktop:
+            self.desktop.end_turn()
+
+    def decide(self, tool, args, resource, meta):
+        """Central decision after sandbox, argument and target checks."""
+        meta["group"] = _plugin(tool) or tool.source
+        if self.desktop and tool.source == "mcp:computer-use":
+            from .desktop_access import decision
+
+            return decision(self.session, tool, args, resource, meta), None
+        key = self.grant_key(tool, args, resource)
+        if key and key in self.task_grants | self.grants:
+            meta["scope"] = "task" if key in self.task_grants else "session"
+            return False, key
+        ask = self.needs_approval(tool, args)
+        meta["scope"] = "once" if ask else "policy"
+        return ask, key
+
     def allows(self, tool):
+        if self.takeover and _plugin(tool) == "computer":
+            return False
         if (
             tool.source == "mcp:browser"
             and self.session.cfg.get("_local_browser")
@@ -139,7 +169,7 @@ class Policy:
                 from .sandbox import git_query
 
                 command = args["command"]
-                if git_query(command) or command in self.grants:
+                if git_query(command) or command in self.grants or command in self.task_grants:
                     return False
                 if self.approval == "auto" and command in {
                     "pytest",

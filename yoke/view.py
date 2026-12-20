@@ -204,7 +204,7 @@ def progress(s, width):
                 "always": "申请并逐次确认",
             }[scope]
             return row(width, ("warn", f"  Y 允许{label}    N / Enter / Esc 拒绝"))
-        extra = "    A 本会话相同命令" if s.get("reusable") else ""
+        extra = "    T 本任务 / A 本会话相同命令" if s.get("reusable") else ""
         return row(width, ("warn", "  Y 仅本次" + extra + "    N / Enter / Esc 拒绝"))
     if s.get("menu"):
         return row(width, ("muted", "  ↑↓ 选择   Enter 执行   Tab 补全   Esc 返回"))

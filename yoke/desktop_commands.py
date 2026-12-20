@@ -7,10 +7,18 @@ from .tools import ToolError
 
 def manage_desktop(ui, args, count):
     d = ui.session.policy.desktop
+    if args in (["takeover"], ["resume"]):
+        d.reset()
+        ui.session.policy.takeover = args == ["takeover"]
+        return ui.note(
+            "已接管 · /computer resume 交还控制"
+            if ui.session.policy.takeover
+            else "已交还桌面控制 · 临时授权已清空"
+        )
     if not args:
         return ui.note(
             f"computer-use MCP · {count} 个可用工具 · {d.mode} · 每任务 {d.limit} 次 / {d.timeout} 秒\n"
-            "/computer permissions 权限 · apps 搜索 · mode 模式 · revoke 禁用 · Esc 中断\n"
+            "/computer permissions 权限 · apps 搜索 · mode 模式 · revoke 禁用 · Esc 中断 · Ctrl+G 接管 · resume 交还\n"
             "/computer allow 应用 [observe|navigate|control] · deny/revoke 应用 · save 应用 权限 · forget 应用"
         )
     cmd, *rest = args
