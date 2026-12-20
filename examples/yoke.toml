@@ -12,7 +12,7 @@ efforts = ["low", "medium", "high"]
 # stream = true  # 仅在 Responses 服务支持 SSE 时打开
 
 [web]
-provider = "responses"
+provider = "auto"
 enabled = false  # 服务商支持托管 web_search 时改成 true
 
 [browser]

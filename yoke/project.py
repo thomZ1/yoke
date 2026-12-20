@@ -6,6 +6,7 @@ import os
 import tempfile
 from pathlib import Path
 
+from .experience import Experience
 from .local import _directory, _read_regular, _regular_stat
 from .tools import dump
 
@@ -44,6 +45,8 @@ class Project:
         key = hashlib.sha256(os.fsencode(workspace)).hexdigest()
         self.path = Path.home() / ".local/state/yoke/memory" / (key + ".txt")
         self.notes = self.read()
+        self.experience = Experience(workspace)
+        self.recall_enabled = cfg.get("memory", {}).get("recall", True)
 
     def read(self):
         p = self.path
@@ -70,10 +73,21 @@ class Project:
         )
 
     def change(self, args):
+        if args and args[0] == "recall":
+            if args[1:] not in (["on"], ["off"]):
+                raise ValueError("/memory recall on|off")
+            self.recall_enabled = args[1] == "on"
+            return "本会话经验召回 " + args[1]
+        if args and args[0] not in {"add", "clear", "stats"}:
+            return self.experience.change(args)
         if not args:
-            return self.notes or "暂无项目记忆 · /memory add 内容 · /memory clear"
+            return (
+                self.notes or "暂无手动笔记 · /memory add 内容 · stats · clear · /memory list 查看经验"
+            )
+        if args == ["stats"]:
+            return f"已用 {len(self.notes.encode('utf-8'))}/4096 字节"
         if args != ["clear"] and (args[0] != "add" or len(args) < 2):
-            raise ValueError("/memory add 内容 · /memory clear")
+            raise ValueError("/memory add 内容 · /memory stats · /memory clear")
         root = self.path.parent
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if root.is_symlink() or root.stat().st_mode & 0o077:

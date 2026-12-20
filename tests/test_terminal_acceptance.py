@@ -337,5 +337,32 @@ def test_settings_changes_survive_new_process(tmp_path, launch):
             t.close()
 
 
+def test_guides_replace_each_other_and_preserve_history(terminal):
+    t = terminal
+    t.resize(74, 22)
+    t.ask("before")
+    t.send("/help\r")
+    t.see("查看全部命令")
+    t.send("/status\r")
+    view = t.see("工具级限制")
+    assert "查看全部命令" not in view
+    t.send("/context\r")
+    assert "工具级限制" not in t.see("上下文约")
+    t.send(ESC)
+    assert "上下文约" not in t.see("ACK-before")
+    t.send("/worktree\r")
+    t.see("tests/test_x.py")
+    t.send("/effort invalid\r")
+    assert "tests/test_x.py" not in t.see("思考强度可选")
+    t.send("/help\r")
+    t.see("查看全部命令")
+    t.send("中文草稿")
+    view = t.see("中文草稿")
+    assert "思考强度可选" in view and "查看全部命令" not in view
+    t.send("\r")
+    t.see("ACK-中文草稿")
+    assert len(rows(t.posts)) == 2
+
+
 if __name__ == "__main__":
     simulate()

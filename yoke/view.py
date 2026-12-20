@@ -55,6 +55,8 @@ def wrap(text, width, *, paths=False):
             if used + cells(char) > width:
                 # Keep the last directory component legible in narrow approvals.
                 split = line.rfind("/", start, i) + 1 if paths else 0
+                if not paths and char.isascii() and not char.isspace():
+                    split = line.rfind(" ", start, i) + 1
                 if split <= start or cells(line[split : i + 1]) > width // 2:
                     split = i
                 yield line[start:split]
@@ -102,26 +104,8 @@ def welcome(s, width, height):
     lines += [center(title, "muted")]
     if height >= 11:
         lines.append([])
-    if width >= 55 and height >= 5:
-        shortcuts = [
-            ("/model", "切换模型", "/effort", "思考强度"),
-            ("/provider", "模型服务", "/plugins", "插件管理"),
-            ("/permissions", "权限沙箱", "/mcp", "连接管理"),
-            ("/context", "查看用量", "/settings", "偏好设置"),
-        ]
-        for a, hint, b, action in shortcuts:
-            lines.append(
-                row(
-                    width,
-                    ("", " " * ((width - 49) // 2)),
-                    ("key", a.ljust(14)),
-                    ("", hint + "       "),
-                    ("key", b.ljust(11)),
-                    ("", action),
-                )
-            )
-    elif height >= 4:
-        lines += [center("/model   /permissions   /mcp", "key"), center("/plugins   /settings", "key")]
+    if height >= 4:
+        lines.append(center("/model   /permissions   /settings", "key"))
     top = max(0, (height - len(lines)) // 2)
     return ([[]] * top + lines + [[]] * height)[:height]
 
@@ -181,9 +165,16 @@ def choices(s, width, height):
     return lines
 
 
+def guide_lines(s, width):
+    for text in s["details"]:
+        yield from wrap(text, width - 5)
+
+
 def scroll_limit(s, width, height):
     if s.get("approval"):
         return max(0, len(list(wrap(s["approval"], width - 6, paths=True))) - max(1, height - 3))
+    if s.get("guide"):
+        return max(0, len(list(guide_lines(s, width))) - max(1, height - 3))
     return max(0, len(timeline(s, width)) - max(0, height - 2))
 
 
@@ -212,6 +203,8 @@ def progress(s, width):
         return row(width, ("warn", "  Y 仅本次" + extra + "    N / Enter / Esc 拒绝"))
     if s.get("menu"):
         return row(width, ("muted", "  ↑↓ 选择   Enter 执行   Tab 补全   Esc 返回"))
+    if s.get("guide"):
+        return row(width, ("muted", "  Esc 返回    直接输入下一条命令或任务"))
     if s.get("busy"):
         elapsed = s.get("elapsed", 0)
         spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(elapsed * 10) % 10]
@@ -242,6 +235,14 @@ def render(state, width, height):
         panel = approval(state, width, height)
     elif state.get("menu"):
         panel = choices(state, width, height)
+    elif state.get("guide"):
+        details = list(guide_lines(state, width))
+        count = max(1, height - 3)
+        start = min(state.get("scroll", 0), max(0, len(details) - count))
+        nav = f"  PgUp/PgDn  {start + 1}–{start + count}/{len(details)}" if len(details) > count else ""
+        panel = [row(width, ("accent", "  " + state["guide"]), ("muted", nav))]
+        panel.extend(row(width, ("", "    " + line)) for line in details[start : start + count])
+        panel.extend([[]] * (count - len(panel) + 1))
     room = max(0, height - 2 - len(panel))
     if state.get("history"):
         wanted = 0 if panel else max(0, state.get("scroll", 0))
@@ -249,7 +250,18 @@ def render(state, width, height):
         offset = min(wanted, max(0, len(rows) - room))
         end = len(rows) - offset
         body = rows[max(0, end - room) : end]
-        body.extend([[]] * (room - len(body)))
+        free = room - len(body)
+        if (
+            free >= 5
+            and not panel
+            and not state.get("busy")
+            and state.get("provider")
+            and not state.get("command_failed")
+            and all(kind == "error" for kind, _ in state["history"])
+        ):
+            body.extend(welcome(state, width, free))
+        else:
+            body.extend([[]] * free)
     elif panel or state.get("busy"):
         body = [[]] * room
     else:
@@ -269,7 +281,7 @@ def footer(state, width):
         budget = f"  上下文 {percent}%"
     if state.get("approval"):
         keys = "   默认拒绝  "
-    elif state.get("menu"):
+    elif state.get("menu") or state.get("guide"):
         keys = "   Esc 返回  "
     elif state.get("busy"):
         keys = "   Esc 中断  "

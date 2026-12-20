@@ -14,8 +14,9 @@ from yoke.tools import Stop, ToolError
 from yoke.web import web_tools
 
 
+@pytest.mark.parametrize("search_provider", ["auto", "responses"])
 @pytest.mark.parametrize("provider,stream", [("lab", True), ("lab", False), ("openai", False)])
-async def test_standalone_hosted_search(tmp_path, monkeypatch, provider, stream):
+async def test_standalone_hosted_search(tmp_path, monkeypatch, provider, stream, search_provider):
     path = tmp_path / "config.toml"
     path.write_text(f'''standalone = true
 provider = "{provider}"
@@ -26,7 +27,7 @@ base_url = "https://provider.invalid/v1"
 api_key_env = "TEST_API_KEY"
 stream = {str(stream).lower()}
 [web]
-provider = "responses"
+provider = "{search_provider}"
 ''')
     monkeypatch.setenv("TEST_API_KEY", "fixture")
     args = SimpleNamespace(
@@ -101,6 +102,37 @@ provider = "responses"
     )
 
 
+@pytest.mark.parametrize("provider,expected", [("chatgpt", "chatgpt"), ("lab", "responses")])
+def test_auto_search_follows_current_provider(provider, expected):
+    web = dict(provider="auto", fetch_original=True, fetch_hosts=["example.org"])
+    cfg = dict(provider=provider, providers=dict(lab=dict(protocol="responses")), web=web.copy())
+    configure_web(cfg, {}, pytest.fail)
+    assert cfg["web"] == dict(web, provider=expected, _hosted_results=True)
+    assert cfg["tool_seconds"] == 90
+
+
+@pytest.mark.parametrize(
+    "provider,options,prefs",
+    [
+        ("chatgpt", {}, dict(web_search="disabled")),
+        ("codex", dict(protocol="responses"), {}),
+        ("local", dict(protocol="chat_completions"), {}),
+        ("lab", dict(model="fixture"), {}),
+    ],
+)
+def test_auto_search_never_falls_back(provider, options, prefs):
+    providers = {provider: options, "other": dict(protocol="responses")}
+    cfg = dict(provider=provider, providers=providers, web=dict(provider="auto"))
+    configure_web(cfg, prefs, pytest.fail)
+    assert "web" not in cfg and "tool_seconds" not in cfg
+
+
+def test_fixed_chatgpt_search_rejects_inherited_disable():
+    cfg = dict(provider="chatgpt", web=dict(provider="chatgpt"))
+    with pytest.raises(ValueError, match="Inherited web search is disabled"):
+        configure_web(cfg, dict(web_search="disabled"), pytest.fail)
+
+
 @pytest.mark.parametrize("provider", ["chatgpt", "codex", "local"])
 def test_responses_search_inactive_on_other_routes(provider):
     cfg = dict(
@@ -113,8 +145,13 @@ def test_responses_search_inactive_on_other_routes(provider):
     assert "web" not in cfg and warnings
 
 
-def test_disabled_search():
-    cfg = dict(provider="lab", web=dict(provider="responses", enabled=False))
+@pytest.mark.parametrize("search", ["responses", "auto"])
+def test_disabled_search(search):
+    cfg = dict(
+        provider="lab",
+        providers=dict(lab=dict(protocol="responses")),
+        web=dict(provider=search, enabled=False),
+    )
     configure_web(cfg, {}, pytest.fail)
     assert "web" not in cfg
 

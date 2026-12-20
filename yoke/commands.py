@@ -18,11 +18,11 @@ COMMANDS = {
     "skills": "选择下次请求使用的技能",
     "status": "查看工作区和会话配置",
     "context": "查看上下文占用",
-    "memory": "查看当前项目记忆 · add 内容 / clear",
+    "memory": "项目记忆 · add / stats / clear · 经验 propose / confirm / list / forget",
     "fork": "从当前对话创建命名分支",
     "hooks": "查看或切换外部插件",
     "computer": "电脑控制与授权",
-    "worktree": "隔离开发、独立审查与合入",
+    "worktree": "隔离开发 · check 测试与修复 · 独立审查与合入",
     "task": "长任务计划、证据与检查点",
     "jobs": "后台任务 · logs / wait / stop",
     "compact": "整理历史，保留近期步骤",
@@ -189,11 +189,14 @@ async def execute(ui, text):
         return
     if name == "help":
         ui.note(
-            "Tab 切换 Build / Plan · / 筛选命令 · Ctrl+P 命令面板 · ↑↓ 选择或翻历史\n"
-            "Enter 发送或选择 · Ctrl+J 换行 · Esc 关闭或中断 · PgUp/PgDn 翻页 · Ctrl+D 退出\n"
-            "/provider help 服务商管理 · /model [服务商] 模型 · /effort 思考强度\n"
-            "/task 长任务计划 · /memory add 项目记忆 · /fork 分支名 · /hooks 插件 · /computer 电脑控制\n"
-            "/jobs 后台任务 · /permissions 工具级沙箱 · /settings save 保存偏好"
+            "键盘    Tab 切换 Build / Plan    Ctrl+P 命令面板\n"
+            "        Enter 发送    Ctrl+J 换行    Esc 关闭或中断\n"
+            "        ↑↓ 选择或翻历史    PgUp/PgDn 翻页    Ctrl+D 退出\n\n"
+            "模型    /model    /provider help    /effort\n"
+            "会话    /context    /memory    /fork    /new\n"
+            "任务    /task    /jobs    /worktree    /computer\n"
+            "配置    /settings    /permissions    /mcp    /hooks\n\n"
+            "输入 / 查看全部命令和说明"
         )
         return
     if name == "provider" and value in ("add", "edit", "import", "check", "models", "help"):
@@ -341,7 +344,9 @@ async def execute(ui, text):
     elif name == "status":
         cfg = s.cfg
         visible = {t.name for t in policy.visible_tools()}
-        search = "逐次确认" if "web_search" in visible else "不可用"
+        search = "不可用"
+        if "web_search" in visible:
+            search = f"{cfg.get('web', {}).get('provider', 'brave')} · 逐次确认"
         computer = computer_status(cfg, visible)
         shell = (
             f"Seatbelt · {policy.approval} · {cfg.get('shell', {}).get('timeout', 120)}s"

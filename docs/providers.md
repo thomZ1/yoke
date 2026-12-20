@@ -51,6 +51,17 @@ window_tokens = 32768
 
 启动参数 `--effort` 优先于交互终端保存的相同服务商和模型偏好，再依次取 `[providers.NAME]`、顶层 `model_reasoning_effort`、服务默认值。Responses 请求使用 `reasoning.effort`，Chat Completions 使用 `reasoning_effort`。不同模型支持的档位不同，可在服务商表中用 `efforts` 限制菜单和输入。只有 Responses 支持可选 `stream = true`。支持托管检索的 Responses API 可加 `[web]` 与 `provider = "responses"`，搜索和打开结果各自审批、单独请求、核验返回事件。网页内容是模型提取摘要。服务商不支持时关闭该配置。
 
+### 搜索跟随模型服务
+
+在用户配置中合并以下设置。已有 `[web]` 表时直接修改其中的字段。
+
+```toml
+[web]
+provider = "auto"
+```
+
+用 `/model chatgpt gpt-6.3-astra` 切到已登录的订阅，再用 `/model lab my-model` 切回自己配置的服务。`/status` 显示当前检索后端。自动模式在 chatgpt 下使用订阅，在声明 Responses 协议或配置了默认 Responses 地址的 API 下使用当前 API，按该服务计费。协议匹配不保证网关支持托管搜索。若不支持，Yoke 不会转交其他服务。Chat Completions 和 Codex CLI 桥接在自动模式下不提供检索。固定后端和 `enabled = false` 仍有效。未设置 `[web]` 时原有默认行为不变。
+
 Shell 中可以用 `yoke provider import gateway`、`yoke provider add ...`、`yoke provider edit ...`、`yoke models --provider gateway`、`yoke provider check --provider gateway --effort low`。管理命令写入用户配置，保留原有注释和其他表。首次添加且没有指定默认路由时设为默认。显式导入只读取 Codex 用户 TOML 中的自定义 API 配置，不复制订阅登录态。优先使用 `env_key`，否则把静态令牌保存到本机 `~/.config/yoke/keys/` 下的独立明文文件，目录权限 0700、文件权限 0600，按服务名和地址绑定。更换地址不会带上原来的托管密钥。不要把密钥目录加入版本控制或同步给他人。已授权启动的外部 MCP 进程有自己的系统权限。
 
 ## 独立模式与本地模型

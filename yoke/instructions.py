@@ -20,6 +20,11 @@ def instructions(session):
     elif session.policy.sandbox != "workspace":
         rules += "Read-only permissions. Do not attempt changes. "
     available = {tool.name for tool in session.policy.visible_tools()}
+    if "parallel_agents" in available:
+        rules += (
+            "When explicitly asked to delegate, delegate first instead of pre-reading the same "
+            "files. Check summary.failed and evidence before reporting coverage. "
+        )
     if "read_file" in available:
         rules += (
             "When asked about a workspace file, call read_file first. Never infer contents from the name. "

@@ -65,7 +65,14 @@ _SHELL = r"""
 
 
 def argv(
-    root: Path, temp: Path, command: str, *, proxy_port=None, install=False, listener_fd=None
+    root: Path,
+    temp: Path,
+    command: str,
+    *,
+    proxy_port=None,
+    install=False,
+    listener_fd=None,
+    read_only=False,
 ) -> list[str]:
     if not available():
         raise ValueError("macOS sandbox-exec is required")
@@ -99,7 +106,7 @@ def argv(
             params["VENV"] = venv
             mode = '(allow file-write* (subpath (param "VENV")))'
         else:
-            mode = '(allow file-write* (subpath (param "ROOT")))'
+            mode = "" if read_only else '(allow file-write* (subpath (param "ROOT")))'
             ops = "file-write*" if valid else "file-read* file-map-executable file-write*"
             mode += f'\n(deny {ops} (regex #"/[.][Vv][Ee][Nn][Vv](/|$)"))'
         mode += _SHELL

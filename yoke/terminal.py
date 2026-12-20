@@ -17,6 +17,24 @@ from .workbench import Route
 
 ROUTE_COMMANDS = ("/provider", "/model", "/models", "/new", "/clear")
 
+# Pure inspections are temporary. Changes, errors, approvals and tool results stay in history.
+INSPECTIONS = {
+    "/help",
+    "/status",
+    "/context",
+    "/task",
+    "/memory",
+    "/memory stats",
+    "/memory list",
+    "/worktree",
+    "/jobs",
+    "/computer",
+    "/skills",
+    "/hooks",
+    "/mcp",
+    "/provider help",
+}
+
 STATUS = {
     "completed": "完成",
     "cancelled": "已中断",
@@ -47,6 +65,7 @@ class Terminal:
             detail=True,
             step=0,
         )
+        self.inspection = ""
         self.panel = ""
         self.editor = TextArea(
             height=2,
@@ -106,6 +125,12 @@ class Terminal:
         self.app.invalidate()
 
     def note(self, text, kind="info"):
+        if self.inspection and kind == "info":
+            self.state["guide"] = self.inspection
+            self.state.setdefault("details", []).append(text)
+            self.app.invalidate()
+            return
+        self.close_guide()
         history = self.state["history"]
         history.append((kind, text))
         del history[:-300]
@@ -129,10 +154,16 @@ class Terminal:
             self.note(f"请求失败 {row['reason']} · 第 {row['attempt']} 次尝试 · {row['model']}")
         elif kind == "model.response":
             self.progress("正在处理模型响应")
+        elif kind == "worktree.verify":
+            outcome = "通过" if row["passed"] else "失败"
+            self.note(f"隔离测试 · 第 {row['attempt']} 次 · {outcome}")
+        elif kind == "memory.recall":
+            self.note("已召回项目经验 " + " ".join(f"#{n}" for n in row["ids"]))
         elif kind in ("agent.start", "agent.end"):
             status = "开始" if kind == "agent.start" else "结束"
-            self.note(f"子任务 {row['agent']} · {status}")
-            self.progress("并行分析中")
+            role = row.get("role", "")
+            self.note(f"子任务 {row['agent']} · {status}" + (f" · {role}" if role else ""))
+            self.progress("并行分析中" if role else "隔离开发与审查")
         elif kind == "tool.request":
             self.progress("正在检查权限 · " + row["name"])
         elif kind == "tool.start":
@@ -219,7 +250,13 @@ class Terminal:
             self.note(f"已恢复 {session.cfg['session']} · {len(session.history)} 条上下文记录")
         self.refresh()
 
+    def close_guide(self):
+        if self.state.pop("guide", None):
+            self.state.pop("details", None)
+            self.state["scroll"] = 0
+
     def open_menu(self, name, title, rows):
+        self.close_guide()
         self.panel = name
         self.state.update(menu=title, choices=rows, selected=0, scroll=0)
 
@@ -231,6 +268,8 @@ class Terminal:
         if self.panel not in ("", "slash"):
             return
         text = buffer.text
+        if text:
+            self.close_guide()
         if text.startswith("/") and " " not in text and "\n" not in text:
             query = text[1:].lower()
             rows = [("/" + k, v) for k, v in commands.COMMANDS.items() if query in k or query in v]
@@ -243,10 +282,16 @@ class Terminal:
         self.app.exit(result=0)
 
     async def handle(self, text):
+        self.close_guide()
         if text is None:
             await self.switch(self.args)
         elif text.startswith("/"):
-            await commands.execute(self, text)
+            if text in INSPECTIONS or text.startswith("/memory search "):
+                self.inspection = text.split()[0]
+            try:
+                await commands.execute(self, text)
+            finally:
+                self.inspection = ""
         elif self.session:
             session = self.session
             self.note(text, "user")
@@ -279,6 +324,8 @@ class Terminal:
                     if isinstance(exc, Stop)
                     else (str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
                 )
+                if text:
+                    self.state["command_failed"] = True
                 self.warn(f"操作未完成 · {reason}")
                 self.progress("保留原会话" if self.session else "未连接 · /model 选择模型")
             finally:
@@ -384,7 +431,7 @@ class Terminal:
         def scroll(event):
             w, h = self.size()
             up = event.key_sequence[-1].key == "pageup"
-            sign = 1 if up != bool(self.decision) else -1
+            sign = 1 if up != bool(self.decision or self.state.get("guide")) else -1
             limit = view.scroll_limit(self.state, w, h)
             self.state["scroll"] = min(limit, max(0, self.state["scroll"] + sign * max(1, h - 4)))
 
@@ -411,6 +458,8 @@ class Terminal:
                     buffer.document, self.draft = self.draft, None
             elif self.task:
                 self.task.cancel()
+            elif self.state.get("guide"):
+                self.close_guide()
             elif self.text:
                 buffer.reset()
             elif event.key_sequence[-1].key == "c-c":
