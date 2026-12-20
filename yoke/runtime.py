@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from .codex import preferences
 from .effort import effort_value
-from .imports import apply_imports, configure_mcp, local_devices
+from .imports import apply_imports, configure_mcp, desktop_mcp, local_devices
 from .providers import api_model, choose_provider
 
 
@@ -88,6 +88,10 @@ def configure(args, auth, warn):
         apply_imports(cfg, warn, automatic=auto)
         if cfg.get("browser", {}).get("enabled") and not cfg.get("_local_browser"):
             local_devices(cfg, browser=True)
+    if desktop_mcp(cfg) and (cfg["profile"] or cfg.get("computer", {}).get("enabled")):
+        raise ValueError(
+            "Select one desktop backend. For MCP set [computer] enabled=false and omit --desktop."
+        )
     status = auth.status() if requested in (None, "chatgpt") else {}
     default_model = cfg.get("model") or os.getenv(cfg.get("model_env", "YOKE_MODEL"))
     provider = choose_provider(

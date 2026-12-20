@@ -66,6 +66,13 @@ class Session:
             )
         if "edit_file" in available:
             rules += "Prefer edit_file or apply_patch for code changes. Use file_diff to review. "
+        if any(name.startswith("mcp__computer-use__") for name in available):
+            rules += (
+                "For desktop tasks use only mcp__computer-use__ tools. Scope observations to the requested "
+                "app and window, never the entire desktop. Prefer background input to verified targets. "
+                "Observe before acting and verify afterward. On focus changes refresh the target. "
+                "Stop on denial or ambiguous targets and never repeat uncertain writes. "
+            )
         if "computer_window_observe" in available:
             rules += (
                 "Use only computer_* tools for desktop tasks. Inspect windows first. Prefer visual=false for AX controls and keyboard. "

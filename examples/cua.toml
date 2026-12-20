@@ -1,0 +1,11 @@
+# Merge these tables into a trusted local config. Keep your provider settings.
+[computer]
+enabled = false
+
+[mcp_servers.computer-use]
+command = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver"
+args = ["mcp", "--legacy-mcp"]
+allowed_apps = ["com.apple.TextEdit", "com.apple.finder"]
+enabled_tools = ["list_windows", "get_window_state", "click", "set_value", "type_text", "press_key", "hotkey"]
+startup_timeout_sec = 30
+required = true

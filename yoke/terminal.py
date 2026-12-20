@@ -160,6 +160,10 @@ class Terminal:
     async def approve(self, tool, args, target):
         self.decision = asyncio.get_running_loop().create_future()
         info = f"{tool.name}  ·  {tool.source}  ·  {tool.effect}"
+        if tool.source == "mcp:computer-use":
+            info += "\n电脑控制 · 窗口内容或截图可能发送给当前模型，请核对目标"
+            if tool.name == "mcp__computer-use__hotkey":
+                info += "\n发送快捷键可能触发 macOS 自动化授权，请核对请求方和目标应用"
         if tool.name in ("apply_patch", "edit_file", "rollback_file") and tool.source == "builtin":
             info += "\n文件  " + dump(args["path"]) + "\n" + target["diff"]
         elif tool.name == "write_file" and tool.source == "builtin":

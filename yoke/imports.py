@@ -127,9 +127,14 @@ def _computer(cfg, plugins, sources):
     local_devices(cfg, browser="browser@openai-bundled" in plugins and "browser" not in sources)
 
 
+def desktop_mcp(cfg):
+    server = cfg.get("mcp", {}).get("computer-use")
+    return isinstance(server, dict) and server.get("enabled", True) is True
+
+
 def local_devices(cfg, *, browser=False):
     """Native tools work without any host plugin, login or private browser channel."""
-    if sys.platform == "darwin" and "computer" not in cfg:
+    if sys.platform == "darwin" and "computer" not in cfg and not desktop_mcp(cfg):
         from importlib.util import find_spec
 
         if all(find_spec(m) for m in ("Quartz", "AppKit", "PIL")):
@@ -158,7 +163,6 @@ def local_devices(cfg, *, browser=False):
 def _automatic_servers(cfg, source, plugins, warn):
     servers = cfg.setdefault("mcp", {})
     sources = source.get("mcp_servers", {})
-    _computer(cfg, plugins, sources)
     for name, entry in sources.items():
         if name in servers or not isinstance(entry, dict) or entry.get("enabled", True) is not True:
             continue
@@ -173,6 +177,7 @@ def _automatic_servers(cfg, source, plugins, warn):
             servers[name] = server
         except (TypeError, ValueError, RuntimeError, FileNotFoundError):
             warn(f"Skipping incompatible Codex MCP {name}")
+    _computer(cfg, plugins, sources)
 
 
 def apply_imports(cfg, warn, *, automatic=False):
@@ -242,6 +247,12 @@ def configure_mcp(cfg):
         if entry.get("enabled", True) is False:
             servers[name] = {"enabled": False}
             continue
+        apps = None
+        if name == "computer-use" and "allowed_apps" in entry:
+            apps = _names(entry, "allowed_apps")
+            if sys.platform != "darwin" or not apps or "command" not in entry:
+                raise ValueError("allowed_apps requires macOS, a local command and nonempty bundle IDs")
+            entry = {k: v for k, v in entry.items() if k != "allowed_apps"}
         if extra := entry.keys() - supported:
             raise ValueError(f"MCP {name}: unsupported settings {', '.join(sorted(extra))}")
         try:
@@ -252,5 +263,7 @@ def configure_mcp(cfg):
         except ValueError as exc:
             raise ValueError(f"MCP {name}: {exc}") from None
         server["startup_seconds"] = entry.get("startup_timeout_sec", 10)
+        if apps:
+            server["_apps"] = apps
         server["required"] = entry.get("required", False)
         servers[name] = server
