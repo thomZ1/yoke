@@ -184,6 +184,13 @@ async def test_check_requires_shell_and_explicit_approval(ui, tmp_path, monkeypa
     with pytest.raises(ValueError, match="非测试"):
         await manage(ui, ["check", cmd[1], cmd[1], "fix"])
     assert path.read_text() == "original"
+    ui.session.approve.return_value = True
+    monkeypatch.setattr(verification.sandbox, "available", lambda: True)
+    run.return_value = dict(exit_code=0, stderr="Ran 1 test in 0.01s\n\nOK\n")
+    await manage(ui, cmd)
+    assert ui.session.proposal is None
+    ui.note.assert_called_with("原始测试已通过，无需修复，工作区未变")
+    ui.session.model.assert_not_awaited()
 
 
 @pytest.mark.parametrize("name", ["test.py", "tests/../target.py", "tests/test_x.py; false"])

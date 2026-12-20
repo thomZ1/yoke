@@ -240,7 +240,7 @@ async def develop(parent, goal, *, test=None, target=None):
                 await check_request(parent, tree, proposal.base, test, target)
                 verification = await verify_and_repair(tree, test, implement, parent.emit)
                 if not proposal.before:
-                    raise ValueError("原始测试已通过，没有需要修复的失败")
+                    return None
             else:
                 await implement()
             for path, old in list(proposal.before.items()):
@@ -294,6 +294,8 @@ async def manage(ui, args):
             session.proposal = proposal = await develop(
                 session, " ".join(goal), test=test, target=target
             )
+            if proposal is None:
+                return ui.note("原始测试已通过，无需修复，工作区未变")
         elif cmd == "start" and rest and not proposal:
             session.proposal = proposal = await develop(session, " ".join(rest))
         elif not proposal:
