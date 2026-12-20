@@ -6,7 +6,6 @@ import json
 import os
 import tempfile
 from contextlib import AsyncExitStack
-from pathlib import Path
 
 from .auth import Auth
 from .cli import Events, open_session

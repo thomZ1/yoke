@@ -1,5 +1,4 @@
 """M0 acceptance. CLI tests run the real entry point with an in-process provider stub."""
-import asyncio
 import hashlib
 import json
 import os

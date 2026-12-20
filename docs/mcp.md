@@ -4,7 +4,7 @@ Yoke 从 `~/.config/yoke/config.toml` 读取配置。修改后重新启动会话
 
 ## macOS 桌面
 
-见 [Cua Driver 配置](../examples/cua.toml) 和 [实测边界](16-desktop-mcp.md)。保留模型设置，替换现有的同名表。电脑控制会把窗口截图、控件和标题发给当前模型，先核对应用与窗口。
+自动发现不会从 Codex 引入同名 computer-use。默认使用 [Cua 任务授权](macos.md)。需要静态名单和逐次审批时，见 [Cua Driver 配置](../examples/cua.toml) 和 [实测边界](16-desktop-mcp.md)。保留模型设置，替换现有的同名表。电脑控制会把窗口截图、控件和标题发给当前模型，先核对应用与窗口。
 
 ## 直接使用 Codex 风格的服务声明
 
@@ -34,7 +34,7 @@ enabled = false
 
 技能取自 ~/.agents/skills、Codex 用户和系统 skills 目录，以及启用插件缓存中最新数字版本的 skills 目录。尊重技能路径禁用项。仅发送名称和描述，加载后才发正文。不会扫描项目内的 MCP 配置，也不会批量执行插件脚本或复制登录态。自动导入 node_repl 时不会转发宿主浏览器授权变量。批准 JS 等同于允许运行所显示的代码，请核对全部参数。
 
-启用统一电脑控制和浏览器插件时，Yoke 可以使用虚拟环境里已安装的 Playwright MCP，以独立 Chrome 配置启动。不会读取原用户的标签、登录态或插件私有管道。适配器安装位置为 `$VIRTUAL_ENV/browser/node_modules/@playwright/mcp/cli.js`，本次验证使用 0.0.88。新机器需具备 Node、Chrome 和该适配器。可用 `npm install --prefix "$VIRTUAL_ENV/browser" @playwright/mcp@0.0.88` 安装。仅开放导航、快照、点击、输入及关闭，每次操作单独确认。隔离浏览器配置不提供网络或系统隔离。
+启用浏览器插件时，Yoke 可以使用虚拟环境里已安装的 Playwright MCP，以独立 Chrome 配置启动。不会读取原用户的标签、登录态或插件私有管道。适配器安装位置为 `$VIRTUAL_ENV/browser/node_modules/@playwright/mcp/cli.js`，本次验证使用 0.0.88。新机器需具备 Node、Chrome 和该适配器。可用 `npm install --prefix "$VIRTUAL_ENV/browser" @playwright/mcp@0.0.88` 安装。仅开放导航、快照、点击、输入及关闭，每次操作单独确认。隔离浏览器配置不提供网络或系统隔离。
 
 以下示例为手工覆盖。显式声明 [imports.codex] 后按指定名单处理。
 

@@ -4,11 +4,11 @@ import unittest
 from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
-from yoke.core import Session, ToolError
 from draft_fixture import FakeDesktop, desktop_tools
+
+from yoke.core import Session, ToolError
 from yoke.local import SkillStore
 from yoke.release import Release
-
 
 ZONE = ZoneInfo('Asia/Shanghai')
 DAY = '2026-04-02'

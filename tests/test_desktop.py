@@ -1,8 +1,9 @@
 import unittest
 from base64 import b64decode
 
-from yoke.core import ToolError
 from draft_fixture import FakeDesktop, desktop_tools
+
+from yoke.core import ToolError
 
 
 def handlers(config):
