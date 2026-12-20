@@ -78,7 +78,11 @@ async def test_roles(project, tmp_path):
     )
     s.pending = {}
     run = parallel_tool(s).handler
+    s.task = {"remaining": 4}
     result = await run(["first", "second"], ["reviewer", "tester"])
+    assert s.task["remaining"] == 2
+    with pytest.raises(v.ToolError, match="Not enough task budget"):
+        await run(["first"])
     assert [(r["role"], r["evidence"], r["calls"]) for r in result["results"]] == [
         ("reviewer", ["a"], 1),
         ("tester", ["a"], 1),
@@ -107,3 +111,30 @@ async def test_repair_cap(tmp_path, monkeypatch):
     repair.side_effect = lambda _: path.write_text("changed")
     with pytest.raises(ValueError, match="修改"):
         await v.verify_and_repair(tmp_path, "tests/test_demo.py", repair, Mock())
+
+
+async def test_recall_off_and_forget(project, tmp_path):
+    project.change(["propose", "owner", "Orchid tag-123"])
+    project.change(["confirm", "1"])
+    cfg = dict(workspace=tmp_path, zone=ZoneInfo("UTC"), _project=project)
+    s = Session(cfg, AsyncMock(), [], None, Mock(), AsyncMock())
+    await s.begin("Orchid")
+    assert "tag-123" in s.history[0]["content"]
+    project.change(["recall", "off"])
+    await s.begin("Orchid")
+    assert "tag-123" not in s.history[0]["content"]
+    project.change(["recall", "on"])
+    project.change(["forget", "1"])
+    await s.begin("Orchid")
+    assert "tag-123" not in s.history[0]["content"]
+
+
+def test_private_store_rejects_link(project, tmp_path):
+    e = project.experience
+    e.path.parent.mkdir(mode=0o700, parents=True)
+    target = tmp_path / "unrelated"
+    target.write_text("untouched")
+    e.path.symlink_to(target)
+    with pytest.raises(ValueError):
+        e.change(["propose", "a", "hello"])
+    assert target.read_text() == "untouched"

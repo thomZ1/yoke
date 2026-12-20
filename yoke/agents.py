@@ -41,6 +41,13 @@ def parallel_tool(parent):
         reader = readers[0]
         group = next(iter(parent.pending), "")
 
+        # Reserve before fan-out. Return unused calls even on cancellation.
+        reservation = sum(ROLES[role][0] for role in roles)
+        task_state = parent.task
+        if task_state and task_state["remaining"] < reservation:
+            raise ToolError("task_call_limit", "Not enough task budget for these roles")
+        consumed = 0
+
         async def worker(index, task):
             role = roles[index - 1]
             budget, prompt = ROLES[role]
@@ -54,9 +61,10 @@ def parallel_tool(parent):
                 return data
 
             def observe(event, **row):
-                nonlocal calls
+                nonlocal calls, consumed
                 if event == "tool.start":
                     calls += 1
+                    consumed += 1
                 if event in ("tool.start", "tool.end"):
                     parent.emit("agent." + event, agent=index, batch=group, name=row["name"])
 
@@ -101,8 +109,14 @@ def parallel_tool(parent):
                 answer=answer,
             )
 
-        async with asyncio.TaskGroup() as tg:
-            jobs = [tg.create_task(worker(i, t)) for i, t in enumerate(tasks, 1)]
+        if task_state:
+            task_state["remaining"] -= reservation
+        try:
+            async with asyncio.TaskGroup() as tg:
+                jobs = [tg.create_task(worker(i, t)) for i, t in enumerate(tasks, 1)]
+        finally:
+            if task_state:
+                task_state["remaining"] += reservation - consumed
         return report([job.result() for job in jobs])
 
     return _ParallelTool(

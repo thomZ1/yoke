@@ -8,4 +8,12 @@ ROLES = {
 
 
 def report(results):
-    return {"results": results}
+    failed = [i for i, row in enumerate(results, 1) if row["status"] != "ok"]
+    return {
+        "results": results,
+        "summary": {
+            "failed": failed,
+            "calls": sum(row["calls"] for row in results),
+            "completed": len(results) - len(failed),
+        },
+    }
