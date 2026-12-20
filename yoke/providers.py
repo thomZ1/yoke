@@ -213,6 +213,9 @@ async def api_model(stack, cfg):
     effort = effort_value(cfg)
     url, env, key = connection(name, options)
     stream = options.get("stream", False)
+    timeout = options.get("timeout_sec", 120)
+    if type(timeout) is not int or not 1 <= timeout <= 600:
+        raise ValueError("provider timeout_sec must be an integer from 1 to 600")
     cfg["route_id"] = [protocol, url, env]
     if (stream or name == "openai" and protocol == "responses") and (
         options.get("retries") or options.get("fallback_model")
@@ -225,6 +228,7 @@ async def api_model(stack, cfg):
             api_key=key,
             base_url=url,
             max_retries=0,
+            timeout=timeout,
             http_client=httpx.AsyncClient(follow_redirects=False, trust_env=False),
         )
         return responses(await stack.enter_async_context(sdk), model, effort)
@@ -233,7 +237,7 @@ async def api_model(stack, cfg):
         httpx.AsyncClient(
             headers={"Authorization": "Bearer " + key} if key else {},
             trust_env=False,
-            timeout=120,
+            timeout=timeout,
             follow_redirects=False,
         )
     )
