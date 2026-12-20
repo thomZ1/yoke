@@ -60,7 +60,7 @@ class Guardrails(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as home, patch('pathlib.Path.home',return_value=Path(home)):
             events = Events(False)
             events('tool.start',call_id='1',effect='write')
-            with patch('yoke.cli.warn') as warn:
+            with patch('yoke.events.warn') as warn:
                 Events(False)
                 warn.assert_called_once()
                 events('tool.end',call_id='1',status='ok')

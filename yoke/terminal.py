@@ -1,4 +1,9 @@
-"""Full-screen frontend. One queue serializes UI actions, never model or tool semantics."""
+"""Full-screen frontend. One queue serializes UI actions, never model or tool semantics.
+
+Key bindings live in `terminal_keys.py` and session-event rendering in
+`terminal_events.py`; both are imported here so this module stays the thin
+assembly point for the prompt_toolkit Application.
+"""
 
 import asyncio
 import time
@@ -6,16 +11,15 @@ import time
 from prompt_toolkit.application import Application
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.history import InMemoryHistory
-from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import FormattedTextControl, HSplit, Layout, Window
 from prompt_toolkit.layout.processors import AfterInput, ConditionalProcessor
 from prompt_toolkit.widgets import TextArea
 
 from . import commands, view
+from .terminal_events import dispatch_event
+from .terminal_keys import ROUTE_COMMANDS, build_keybindings
 from .tools import Stop, dump
 from .workbench import Route
-
-ROUTE_COMMANDS = ("/provider", "/model", "/models", "/new", "/clear")
 
 # Pure inspections are temporary. Changes, errors, approvals and tool results stay in history.
 INSPECTIONS = {
@@ -33,15 +37,6 @@ INSPECTIONS = {
     "/hooks",
     "/mcp",
     "/provider help",
-}
-
-STATUS = {
-    "completed": "完成",
-    "cancelled": "已中断",
-    "failed": "失败",
-    "blocked": "已阻止",
-    "config": "检查配置",
-    "limit": "达到上限",
 }
 
 
@@ -94,6 +89,9 @@ class Terminal:
         self.app.ttimeoutlen = 0.08
         self.app.timeoutlen = 0.2
 
+    def keys(self):
+        return build_keybindings(self)
+
     @property
     def text(self):
         return self.editor.buffer.text
@@ -145,56 +143,7 @@ class Terminal:
         self.app.invalidate()
 
     def observe(self, row):
-        """Only show confirmed events. Don't copy tool payloads into the transcript."""
-        kind = row["type"]
-        if kind == "model.request":
-            self.state["step"] = row["step"]
-            self.progress("正在请求模型 · " + self.state["model"])
-        elif kind == "model.retry":
-            self.note(f"请求失败 {row['reason']} · 第 {row['attempt']} 次尝试 · {row['model']}")
-        elif kind == "model.response":
-            self.progress("正在处理模型响应")
-        elif kind == "worktree.verify":
-            outcome = "通过" if row["passed"] else "失败"
-            self.note(f"隔离测试 · 第 {row['attempt']} 次 · {outcome}")
-        elif kind == "memory.recall":
-            self.note("已召回项目经验 " + " ".join(f"#{n}" for n in row["ids"]))
-        elif kind in ("agent.start", "agent.end"):
-            status = "开始" if kind == "agent.start" else "结束"
-            role = row.get("role", "")
-            self.note(f"子任务 {row['agent']} · {status}" + (f" · {role}" if role else ""))
-            self.progress("并行分析中" if role else "隔离开发与审查")
-        elif kind == "tool.request":
-            self.progress("正在检查权限 · " + row["name"])
-        elif kind == "tool.start":
-            task = f"{row['app']} · 第 {row['action']} 次 · " if "action" in row else ""
-            self.progress("正在执行 · " + task + row["name"])
-            if self.state["detail"]:
-                self.note(f"{row['name']}  ·  {row['source']}", "tool")
-        elif kind == "tool.reviewed":
-            self.note("窗口观察已核实预期结果", "ok")
-        elif kind == "tool.end" and row["status"] == "awaiting_review":
-            self.note(f"{row['name']}  ·  已发送，等待观察核实")
-            self.progress("等待窗口核验")
-        elif kind == "tool.end":
-            ok = row["status"] == "ok"
-            suffix = f"完成 {row['duration']:.2f}s" if ok else row["status"]
-            if "exit_code" in row:
-                ok = row["exit_code"] == 0
-                suffix = f"退出码 {row['exit_code']} · {row['duration']:.2f}s"
-            self.note(f"{row['name']}  ·  {suffix}", "ok" if ok else "error")
-        elif kind == "context.compact":
-            self.note(f"压缩上下文 · {row['before_bytes']:,} → {row['after_bytes']:,} B")
-        elif kind == "context.retry":
-            self.progress("上下文已缩减 · 正在重试")
-        elif kind == "turn.end":
-            if row["code"] == 0:
-                self.note(row["answer"], "assistant")
-            elif row["answer"] != "denied":
-                self.warn(row["answer"])
-            self.progress(
-                f"{STATUS.get(row['status'], row['status'])} · {row['step']} 步 · {view.duration_text(time.monotonic() - self.started)}"
-            )
+        return dispatch_event(self, row)
 
     async def approve(self, tool, args, target):
         self.decision = asyncio.get_running_loop().create_future()
@@ -342,149 +291,6 @@ class Terminal:
             await asyncio.sleep(0.12)
             if self.state["busy"]:
                 self.app.invalidate()
-
-    def keys(self):
-        keys = KeyBindings()
-        buffer = self.editor.buffer
-
-        @keys.add("t", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
-        @keys.add("T", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
-        def task_grant(event):
-            if not self.decision.done():
-                self.decision.set_result("task")
-
-        @keys.add("a", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
-        @keys.add("A", filter=Condition(lambda: bool(self.decision and self.state.get("reusable"))))
-        def remember(event):
-            if not self.decision.done():
-                self.decision.set_result("session")
-
-        @keys.add("y", filter=Condition(lambda: bool(self.decision)))
-        @keys.add("Y", filter=Condition(lambda: bool(self.decision)))
-        @keys.add("n", filter=Condition(lambda: bool(self.decision)))
-        @keys.add("N", filter=Condition(lambda: bool(self.decision)))
-        def decide(event):
-            if not self.decision.done():
-                self.decision.set_result(event.data.lower() == "y")
-
-        @keys.add("enter")
-        def submit(event):
-            if self.decision:
-                if not self.decision.done():
-                    self.decision.set_result(False)
-                return
-            if self.changing:
-                return
-            text = self.text.strip()
-            if text in ("/computer stop", "/computer takeover") and self.task:
-                if text.endswith("takeover") and self.session:
-                    self.session.policy.takeover = True
-                    self.note("已接管 · /computer resume 交还控制")
-                if self.session and self.session.policy.desktop:
-                    self.session.policy.desktop.revoke()
-                self.task.cancel()
-                buffer.reset()
-                return
-            choices = self.state.get("choices")
-            if self.panel and choices:
-                key = choices[self.state["selected"]][0]
-                text = key if self.panel == "slash" else f"/{self.panel} {key}"
-            self.dismiss()
-            buffer.reset(append_to_history=not text.startswith(("/provider ", "/memory ")))
-            if text:
-                if text.split()[0] in ROUTE_COMMANDS:
-                    self.changing = True
-                self.queue.put_nowait(text)
-
-        @keys.add("tab")
-        @keys.add("s-tab")
-        def tab(event):
-            if self.decision or self.state["busy"]:
-                return
-            if self.panel:
-                if self.state["choices"]:
-                    key = self.state["choices"][self.state["selected"]][0]
-                    complete = key if self.panel == "slash" else f"/{self.panel} {key}"
-                    self.dismiss()
-                    buffer.text = complete
-                    buffer.cursor_position = len(complete)
-            elif self.session:
-                mode = "build" if self.session.policy.mode == "plan" else "plan"
-                self.queue.put_nowait("/mode " + mode)
-
-        @keys.add("up")
-        @keys.add("down")
-        def select(event):
-            if self.decision:
-                return
-            up = event.key_sequence[-1].key == "up"
-            if self.panel:
-                count = len(self.state["choices"]) or 1
-                self.state["selected"] = (self.state["selected"] + (-1 if up else 1)) % count
-            elif up:
-                buffer.auto_up()
-            else:
-                buffer.auto_down()
-
-        @keys.add("pageup")
-        @keys.add("pagedown")
-        def scroll(event):
-            w, h = self.size()
-            up = event.key_sequence[-1].key == "pageup"
-            sign = 1 if up != bool(self.decision or self.state.get("guide")) else -1
-            limit = view.scroll_limit(self.state, w, h)
-            self.state["scroll"] = min(limit, max(0, self.state["scroll"] + sign * max(1, h - 4)))
-
-        @keys.add("c-g")
-        def takeover(event):
-            if self.session and self.session.policy.desktop:
-                self.session.policy.takeover = True
-                self.session.policy.desktop.revoke()
-                self.note("已接管 · /computer resume 交还控制")
-                if self.task:
-                    self.task.cancel()
-
-        @keys.add("escape")
-        @keys.add("c-c")
-        def cancel(event):
-            if self.decision:
-                if not self.decision.done():
-                    self.decision.set_result(False)
-            elif self.panel:
-                if self.panel == "slash":
-                    buffer.reset()
-                self.dismiss()
-                if self.draft is not None:
-                    buffer.document, self.draft = self.draft, None
-            elif self.task:
-                self.task.cancel()
-            elif self.state.get("guide"):
-                self.close_guide()
-            elif self.text:
-                buffer.reset()
-            elif event.key_sequence[-1].key == "c-c":
-                self.exit()
-
-        @keys.add("c-p")
-        def palette(event):
-            if not self.decision and not self.panel and not self.state["busy"]:
-                self.draft = buffer.document
-                buffer.text = "/"
-                buffer.cursor_position = 1
-
-        @keys.add("c-d")
-        def quit_app(event):
-            if self.decision or self.task:
-                cancel(event)
-            else:
-                self.exit()
-
-        @keys.add("c-j")
-        def newline(event):
-            if not self.decision and not self.panel:
-                buffer.insert_text("\n")
-
-        return keys
 
 
 async def launch(args):
