@@ -43,7 +43,9 @@ def request(url, headers=None):
     for record in records:
         ip = ipaddress.ip_address(record[4][0])
         if not ip.is_global or ip.is_multicast or ip.is_reserved:
-            raise ToolError("denied", "Non-public address")
+            raise ToolError(
+                "denied", "Non-public address · 域名解析到非公网地址，请检查 DNS 或代理设置，已停止直连"
+            )
     conn = http.client.HTTPSConnection(host, timeout=10)
     try:
         with socket.create_connection((records[0][4][0], 443), timeout=10) as raw:

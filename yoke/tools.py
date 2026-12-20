@@ -228,7 +228,7 @@ async def dispatch(session, call, table, skip):
                 "rollback_file",
             ):
                 raise Stop(3, f"denied · {error}")
-            if started and name == "shell" and tool.source == "builtin":
+            if started and name in ("shell", "web_fetch", "web_search") and tool.source == "builtin":
                 raise Stop(3, f"{code} · {error}")
             if (
                 name.startswith("computer_")

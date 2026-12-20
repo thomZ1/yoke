@@ -152,3 +152,20 @@ async def test_explicit_original_fetch_never_uses_summary(monkeypatch):
     monkeypatch.setattr("yoke.web.request", lambda url: "<p>source</p>")
     assert (await fetch.handler(rows[0]["id"]))["text"].strip() == "source"
     hosted.extract.assert_not_awaited()
+
+
+def test_original_page_refuses_reserved_proxy_addresses(monkeypatch):
+    from yoke.web import request
+
+    connect = AsyncMock()
+    monkeypatch.setattr("yoke.web.socket.create_connection", connect)
+    monkeypatch.setattr(
+        "yoke.web.socket.getaddrinfo",
+        lambda *a, **kw: [
+            (None, None, None, None, ("198.18.2.35", 443)),
+        ],
+    )
+    with pytest.raises(ToolError, match="非公网地址") as exc:
+        request("https://example.org/doc")
+    assert exc.value.code == "denied"
+    connect.assert_not_called()
