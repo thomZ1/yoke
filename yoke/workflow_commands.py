@@ -4,13 +4,15 @@
 async def manage(ui, name, args):
     s = ui.session
     if name == "memory":
+        verified = None
         if args == ["capture"]:
             proposal = getattr(s, "proposal", None)
             if not proposal or not proposal.published or not proposal.verified_test:
                 raise ValueError("请先用 /worktree check 验证并应用提案")
+            verified = proposal.verified_sources
             target = next(iter(proposal.after))
             args = ["propose", proposal.token, f"{target} 在隔离副本通过 {proposal.verified_test}"]
-        ui.note(s.project.change(args))
+        ui.note(s.project.change(args, verified=verified))
         s.history[0] = s.instructions()
     elif name == "fork":
         if len(args) != 1:

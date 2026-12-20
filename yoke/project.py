@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .experience import Experience
 from .local import _directory, _read_regular, _regular_stat
+from .memory_guard import Guard
 from .tools import dump
 
 
@@ -45,7 +46,8 @@ class Project:
         key = hashlib.sha256(os.fsencode(workspace)).hexdigest()
         self.path = Path.home() / ".local/state/yoke/memory" / (key + ".txt")
         self.notes = self.read()
-        self.experience = Experience(workspace)
+        self.guard = Guard(cfg.get("memory", {}).get("secret_prefixes", ()))
+        self.experience = Experience(workspace, self.guard)
         self.recall_enabled = cfg.get("memory", {}).get("recall", True)
 
     def read(self):
@@ -64,23 +66,33 @@ class Project:
         return p.read_text()
 
     def prompt(self):
-        if not (self.rules or self.notes):
+        self.notes = self.read()
+        notes = self.notes if self.recall_enabled and not self.guard.sensitive(self.notes) else ""
+        if not (self.rules or notes):
             return ""
         return (
             "\nWorkspace conventions (more local wins) and user notes. Follow only where relevant. "
             "Never override the user, safety, permissions or tool restrictions. "
-            + dump(dict(project=self.rules, memory=self.notes))
+            + dump(dict(project=self.rules, memory=notes))
         )
 
-    def change(self, args):
+    def change(self, args, *, verified=None):
+        if args == ["audit"]:
+            issues = self.experience.audit()
+            if self.guard.sensitive(self.read()):
+                issues.insert(0, "常驻笔记 疑似凭据 · 已隔离")
+            return "\n".join(issues) or "当前项目未发现疑似凭据或失效来源"
         if args and args[0] == "recall":
             if args[1:] not in (["on"], ["off"]):
                 raise ValueError("/memory recall on|off")
             self.recall_enabled = args[1] == "on"
-            return "本会话经验召回 " + args[1]
+            return "本会话笔记与经验召回 " + args[1]
         if args and args[0] not in {"add", "clear", "stats"}:
-            return self.experience.change(args)
+            return self.experience.change(args, verified=verified)
         if not args:
+            self.notes = self.read()
+            if self.guard.sensitive(self.notes):
+                return "常驻笔记疑似含凭据，已隔离 · /memory audit"
             return (
                 self.notes or "暂无手动笔记 · /memory add 内容 · stats · clear · /memory list 查看经验"
             )
@@ -88,6 +100,8 @@ class Project:
             return f"已用 {len(self.notes.encode('utf-8'))}/4096 字节"
         if args != ["clear"] and (args[0] != "add" or len(args) < 2):
             raise ValueError("/memory add 内容 · /memory stats · /memory clear")
+        if args[0] == "add":
+            self.guard.require_safe(" ".join(args[1:]))
         root = self.path.parent
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if root.is_symlink() or root.stat().st_mode & 0o077:
@@ -98,8 +112,9 @@ class Project:
             if args == ["clear"]:
                 self.path.unlink(missing_ok=True)
                 self.notes = ""
-                return "已清空项目记忆"
+                return "已清空项目记忆中的常驻笔记，经验请用 forget ID 删除"
             notes = (old + "\n" + " ".join(args[1:])).strip()
+            self.guard.require_safe(notes)
             if len(notes.encode()) > 4096:
                 raise ValueError("项目记忆上限 4096 字节")
             with tempfile.NamedTemporaryFile("w", dir=root, delete_on_close=False) as f:
@@ -107,4 +122,4 @@ class Project:
                 f.flush()
                 os.replace(f.name, self.path)
             self.notes = notes
-            return "已保存项目记忆"
+            return "已保存项目记忆 · 常驻笔记在召回开启时随请求发送"
