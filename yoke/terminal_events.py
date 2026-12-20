@@ -50,8 +50,11 @@ def dispatch_event(ui, row):
         ok = row["status"] == "ok"
         suffix = f"完成 {row['duration']:.2f}s" if ok else row["status"]
         if "exit_code" in row:
-            ok = row["exit_code"] == 0
+            stopped = row["name"] == "process_stop" and row.get("process_status") == "stopped"
+            ok = ok and (stopped or row["exit_code"] == 0)
             suffix = f"退出码 {row['exit_code']} · {row['duration']:.2f}s"
+            if ok and stopped:
+                suffix = "已按请求停止 · " + suffix
         ui.note(f"{row['name']}  ·  {suffix}", "ok" if ok else "error")
     elif kind == "context.compact":
         ui.note(f"压缩上下文 · {row['before_bytes']:,} → {row['after_bytes']:,} B")

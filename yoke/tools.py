@@ -186,6 +186,8 @@ async def dispatch(session, call, table, skip):
             session.verifier.record(name, args, data)
         if tool.source == "builtin" and data.get("exit_code") is not None:
             meta["exit_code"] = data["exit_code"]
+            if name == "process_stop":
+                meta["process_status"] = data.get("status")
         status = "awaiting_review" if review and review.expect else "ok"
         session.emit("tool.end", status=status, truncated=short, duration=session.tick() - begin, **meta)
         session.history.append(result)

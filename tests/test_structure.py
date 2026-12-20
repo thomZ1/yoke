@@ -33,3 +33,14 @@ def test_terminal_uses_overridable_keys_and_forwards_events(tmp_path):
         assert "local-test" in ui.state["activity"]
         ui.observe(dict(type="turn.end", code=0, answer="done", status="completed", step=1))
         assert ui.state["history"][-1] == ("assistant", "done")
+
+
+def test_stop_confirmation_never_masks_process_failures():
+    messages = []
+    ui = SimpleNamespace(note=lambda text, style: messages.append((text, style)))
+    event = dict(type="tool.end", name="process_stop", status="ok", exit_code=-9, duration=0.1)
+    Terminal.observe(ui, dict(event, process_status="stopped"))
+    assert messages[-1][1] == "ok" and "已按请求停止" in messages[-1][0] and "-9" in messages[-1][0]
+    for change in ({"process_status": "exited"}, {"name": "shell"}, {"process_status": "timed_out"}):
+        Terminal.observe(ui, dict(event, **change))
+        assert messages[-1][1] == "error"
