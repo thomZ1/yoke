@@ -1,56 +1,113 @@
 """One approved batch of independent, bounded, read-only model loops."""
 
 import asyncio
+from dataclasses import replace
 
 from .tools import Tool, ToolError
+
+_ROLES = {
+    "explorer": (3, "Trace relevant code paths and summarize what the files establish."),
+    "reviewer": (2, "Review for defects and regressions. Explain impact and uncertainty."),
+    "tester": (2, "Inspect test coverage and propose edge cases. Do not claim tests ran."),
+}
+
+
+class _ParallelTool(Tool):
+    def spec(self):
+        # Strict providers require every key; local validation also accepts legacy omissions.
+        spec = super().spec()
+        spec["parameters"] = dict(self.schema, required=["tasks", "roles"])
+        return spec
 
 
 def parallel_tool(parent):
     from .core import Session
 
-    async def run(tasks):
+    async def run(tasks, roles=None):
+        if (
+            not isinstance(tasks, list)
+            or not 1 <= len(tasks) <= 4
+            or not all(isinstance(t, str) and t.strip() and len(t) <= 400 for t in tasks)
+        ):
+            raise ToolError("invalid_args", "Expected 1-4 nonempty tasks of at most 400 characters")
+        if roles is None:
+            roles = ["explorer"] * len(tasks)
+        if (
+            not isinstance(roles, list)
+            or len(roles) != len(tasks)
+            or not all(isinstance(r, str) and r in _ROLES for r in roles)
+        ):
+            raise ToolError("invalid_args", "Provide one explorer, reviewer or tester per task")
         readers = [
             t for t in parent.policy.visible_tools() if t.source == "builtin" and t.name == "read_file"
         ]
-        if not readers or not all(t.strip() for t in tasks):
-            raise ToolError("denied", "Need file access and nonempty tasks")
+        if len(readers) != 1 or readers[0].effect != "read":
+            raise ToolError("denied", "Need builtin file read access")
+        reader = readers[0]
         group = next(iter(parent.pending), "")
 
         async def worker(index, task):
-            cfg = dict(
-                parent.cfg,
-                session=None,
-                skill=None,
-                max_steps=4,
-                max_calls=3,
-                terminal={"sandbox": "strict"},
-                turn_seconds=90,
-                _child=True,
-            )
+            role = roles[index - 1]
+            budget, prompt = _ROLES[role]
+            evidence = []
+            calls = 0
+
+            async def read(path):
+                data = await reader.handler(path=path)
+                if data.get("ok", True) and not data.get("error") and path not in evidence:
+                    evidence.append(path)
+                return data
 
             def observe(event, **row):
+                nonlocal calls
+                if event == "tool.start":
+                    calls += 1
                 if event in ("tool.start", "tool.end"):
                     parent.emit("agent." + event, agent=index, batch=group, name=row["name"])
 
-            child = Session(cfg, parent.model, readers, None, observe, None)
-            parent.emit("agent.start", agent=index, batch=group)
             try:
-                code, answer = await child.turn(task)
-                return dict(
-                    task=task,
-                    status="ok" if code == 0 else "error",
-                    answer=answer.encode()[:1200].decode(errors="ignore"),
-                )
-            finally:
-                parent.emit("agent.end", agent=index, batch=group)
+                parent.emit("agent.start", agent=index, batch=group)
+                try:
+                    cfg = dict(
+                        parent.cfg,
+                        session=None,
+                        skill=None,
+                        max_steps=budget + 1,
+                        max_calls=budget,
+                        terminal={"sandbox": "strict"},
+                        turn_seconds=90,
+                        _child=True,
+                    )
+                    tools = [replace(reader, handler=read)]
+                    child = Session(cfg, parent.model, tools, None, observe, None)
+                    child.context(dict(role=role, instructions=prompt, tool_call_budget=budget))
+                    code, answer = await child.turn(task)
+                    if code == 130:
+                        raise asyncio.CancelledError
+                    answer = answer.encode()[:1200].decode(errors="ignore")
+                finally:
+                    parent.emit("agent.end", agent=index, batch=group)
+            except Exception as exc:
+                code, answer = 4, type(exc).__name__
+            return dict(
+                task=task,
+                role=role,
+                evidence=evidence,
+                calls=calls,
+                status="ok" if code == 0 else "error",
+                answer=answer,
+            )
 
         async with asyncio.TaskGroup() as tg:
             jobs = [tg.create_task(worker(i, t)) for i, t in enumerate(tasks, 1)]
         return {"results": [job.result() for job in jobs]}
 
-    return Tool(
+    return _ParallelTool(
         "parallel_agents",
-        "Delegate 1-4 independent read-only tasks concurrently. Include exact file paths. Each child has only read_file and clock, no parent history. Use only when user requests delegation.",
+        "Delegate 1-4 independent read-only tasks concurrently. Include exact file paths. "
+        "Set roles to null for explorer or supply one role per task. Tool budgets: explorer 3, "
+        "reviewer 2, tester 2. Each child has only read_file and clock, no parent history. "
+        "Use only when user requests delegation.",
         dict(
             type="object",
             additionalProperties=False,
@@ -61,7 +118,13 @@ def parallel_tool(parent):
                     minItems=1,
                     maxItems=4,
                     items=dict(type="string", minLength=1, maxLength=400),
-                )
+                ),
+                "roles": dict(
+                    type=["array", "null"],
+                    minItems=1,
+                    maxItems=4,
+                    items=dict(type="string", enum=list(_ROLES)),
+                ),
             },
         ),
         "network",

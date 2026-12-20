@@ -161,8 +161,11 @@ async def run(
     install=False,
     extra_env=None,
     scratch=None,
+    read_only=False,
 ):
     options = dict(proxy_port=proxy_port, install=install) if proxy_port is not None or install else {}
+    if read_only:
+        options["read_only"] = True
     async with _spawn(root, command, extra_env=extra_env, scratch=scratch, **options) as proc:
         job = Job(proc)
         await job.wait(timeout)

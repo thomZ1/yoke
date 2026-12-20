@@ -18,11 +18,11 @@ COMMANDS = {
     "skills": "选择下次请求使用的技能",
     "status": "查看工作区和会话配置",
     "context": "查看上下文占用",
-    "memory": "查看当前项目记忆 · add 内容 / stats 查看用量 / clear",
+    "memory": "经验 propose / confirm / list / search / forget / recall · 查看当前项目记忆 · add 内容 / stats 查看用量 / clear",
     "fork": "从当前对话创建命名分支",
     "hooks": "查看或切换外部插件",
     "computer": "电脑控制与授权",
-    "worktree": "隔离开发、独立审查与合入",
+    "worktree": "隔离开发 · check 测试与修复 · 独立审查与合入",
     "task": "长任务计划、证据与检查点",
     "jobs": "后台任务 · logs / wait / stop",
     "compact": "整理历史，保留近期步骤",
@@ -192,7 +192,7 @@ async def execute(ui, text):
             "Tab 切换 Build / Plan · / 筛选命令 · Ctrl+P 命令面板 · ↑↓ 选择或翻历史\n"
             "Enter 发送或选择 · Ctrl+J 换行 · Esc 关闭或中断 · PgUp/PgDn 翻页 · Ctrl+D 退出\n"
             "/provider help 服务商管理 · /model [服务商] 模型 · /effort 思考强度\n"
-            "/task 长任务计划 · /memory add 项目记忆 · /fork 分支名 · /hooks 插件 · /computer 电脑控制\n"
+            "/task 长任务计划 · /memory propose 来源 内容 · confirm ID · list · search · forget ID · recall on|off · /fork 分支名 · /hooks 插件 · /computer 电脑控制\n"
             "/jobs 后台任务 · /permissions 工具级沙箱 · /settings save 保存偏好"
         )
         return
