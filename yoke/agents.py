@@ -3,13 +3,8 @@
 import asyncio
 from dataclasses import replace
 
+from .roles import ROLES, report
 from .tools import Tool, ToolError
-
-_ROLES = {
-    "explorer": (3, "Trace relevant code paths and summarize what the files establish."),
-    "reviewer": (2, "Review for defects and regressions. Explain impact and uncertainty."),
-    "tester": (2, "Inspect test coverage and propose edge cases. Do not claim tests ran."),
-}
 
 
 class _ParallelTool(Tool):
@@ -35,7 +30,7 @@ def parallel_tool(parent):
         if (
             not isinstance(roles, list)
             or len(roles) != len(tasks)
-            or not all(isinstance(r, str) and r in _ROLES for r in roles)
+            or not all(isinstance(r, str) and r in ROLES for r in roles)
         ):
             raise ToolError("invalid_args", "Provide one explorer, reviewer or tester per task")
         readers = [
@@ -48,7 +43,7 @@ def parallel_tool(parent):
 
         async def worker(index, task):
             role = roles[index - 1]
-            budget, prompt = _ROLES[role]
+            budget, prompt = ROLES[role]
             evidence = []
             calls = 0
 
@@ -66,11 +61,12 @@ def parallel_tool(parent):
                     parent.emit("agent." + event, agent=index, batch=group, name=row["name"])
 
             try:
-                parent.emit("agent.start", agent=index, batch=group)
+                parent.emit("agent.start", agent=index, batch=group, role=role, budget=budget)
                 try:
                     cfg = dict(
                         parent.cfg,
                         session=None,
+                        _project=None,
                         skill=None,
                         max_steps=budget + 1,
                         max_calls=budget,
@@ -86,7 +82,14 @@ def parallel_tool(parent):
                         raise asyncio.CancelledError
                     answer = answer.encode()[:1200].decode(errors="ignore")
                 finally:
-                    parent.emit("agent.end", agent=index, batch=group)
+                    parent.emit(
+                        "agent.end",
+                        agent=index,
+                        batch=group,
+                        role=role,
+                        calls=calls,
+                        reads=len(evidence),
+                    )
             except Exception as exc:
                 code, answer = 4, type(exc).__name__
             return dict(
@@ -100,7 +103,7 @@ def parallel_tool(parent):
 
         async with asyncio.TaskGroup() as tg:
             jobs = [tg.create_task(worker(i, t)) for i, t in enumerate(tasks, 1)]
-        return {"results": [job.result() for job in jobs]}
+        return report([job.result() for job in jobs])
 
     return _ParallelTool(
         "parallel_agents",
@@ -123,7 +126,7 @@ def parallel_tool(parent):
                     type=["array", "null"],
                     minItems=1,
                     maxItems=4,
-                    items=dict(type="string", enum=list(_ROLES)),
+                    items=dict(type="string", enum=list(ROLES)),
                 ),
             },
         ),

@@ -76,6 +76,7 @@ async def test_roles(project, tmp_path):
         Mock(),
         AsyncMock(),
     )
+    s.pending = {}
     run = parallel_tool(s).handler
     result = await run(["first", "second"], ["reviewer", "tester"])
     assert [(r["role"], r["evidence"], r["calls"]) for r in result["results"]] == [

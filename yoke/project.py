@@ -81,7 +81,9 @@ class Project:
         if args and args[0] not in {"add", "clear", "stats"}:
             return self.experience.change(args)
         if not args:
-            return self.notes or "暂无项目记忆 · /memory add 内容 · /memory stats · /memory clear"
+            return (
+                self.notes or "暂无手动笔记 · /memory add 内容 · stats · clear · /memory list 查看经验"
+            )
         if args == ["stats"]:
             return f"已用 {len(self.notes.encode('utf-8'))}/4096 字节"
         if args != ["clear"] and (args[0] != "add" or len(args) < 2):

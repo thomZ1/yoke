@@ -129,10 +129,16 @@ class Terminal:
             self.note(f"请求失败 {row['reason']} · 第 {row['attempt']} 次尝试 · {row['model']}")
         elif kind == "model.response":
             self.progress("正在处理模型响应")
+        elif kind == "worktree.verify":
+            outcome = "通过" if row["passed"] else "失败"
+            self.note(f"隔离测试 · 第 {row['attempt']} 次 · {outcome}")
+        elif kind == "memory.recall":
+            self.note("已召回项目经验 " + " ".join(f"#{n}" for n in row["ids"]))
         elif kind in ("agent.start", "agent.end"):
             status = "开始" if kind == "agent.start" else "结束"
-            self.note(f"子任务 {row['agent']} · {status}")
-            self.progress("并行分析中")
+            role = row.get("role", "")
+            self.note(f"子任务 {row['agent']} · {status}" + (f" · {role}" if role else ""))
+            self.progress("并行分析中" if role else "隔离开发与审查")
         elif kind == "tool.request":
             self.progress("正在检查权限 · " + row["name"])
         elif kind == "tool.start":
