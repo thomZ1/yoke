@@ -243,3 +243,22 @@ YOKE_SEARCH_TEST=1 python -m pytest -q tests/test_live.py -k search
 - `/memory propose 来源 内容` 提交经验，用 `/memory confirm ID` 确认后按需召回。新开会话仍有效。用 `/memory forget ID` 删除。
 - macOS 可信 Git 根目录可运行 `/worktree check tests/test_role_report.py yoke/roles.py 检查失败编号`。只读沙箱先执行 unittest，失败后限一次修复与复测。确认差异后才应用。
 - 已授权订阅可运行 `yoke chat --provider chatgpt --model gpt-6.3-astra --effort high`，用 `/settings save` 保存当前工作区路由。仍支持独立 API。要让搜索随模型服务切换，在配置的 `[web]` 下设置 `provider = "auto"`，通过 `/status` 查看当前检索后端。见[双路实测](27-p0.md)。
+
+### 项目记忆的检查与来源
+
+- `/memory add 内容` 写入常驻笔记。开启召回时，每轮请求都会携带笔记。`/memory clear` 只清空笔记。
+- `/memory propose 评审记录 团队偏好简短摘要` 提交项目经验。候选立即存入本地 SQLite，`/memory confirm 1 30` 确认后按相关性召回，有效期 30 天。删除用 `/memory forget 1`。
+- 代码事实请显式绑定文件，例如 `/memory propose file:pyproject.toml 项目要求 Python 3.12`。来源也可直接写已有文件名。带路径分隔符、点前缀或扩展名的来源按文件处理。只接受工作区内不超过 2 MiB 的非私密普通文件，不接受链接。无文件绑定的普通标签只按有效期管理。
+- `/memory capture` 绑定已验证并应用的提案文件和测试文件。确认和每次模型请求前核对内容摘要，隔离开发另查工作副本。文件变化、消失或无法核验时停止召回。核对新事实后另提候选，旧条目可用 forget 移除。文件恢复为原字节时原摘要重新匹配。
+- `/memory audit` 检查当前目录的历史笔记和全部候选，只显示问题类型或编号。疑似敏感笔记整份暂停使用，经验按条隔离，旧库缺少摘要的文件来源与旧提案须重新核实。检查不删除用户内容。
+- `/memory recall off` 暂停本会话两类记忆的后续注入，恢复用 `/memory recall on`。已经发出的请求、对话历史、快照以及 AGENTS.md 各自独立。要排除旧对话内容，请另开新会话。
+
+可信用户配置可声明内部凭据的公共前缀。不要填写真实密钥。
+
+```toml
+[memory]
+recall = true
+secret_prefixes = ["example-internal-"]
+```
+
+保护覆盖记忆写入、历史展示和注入，检查常见凭据格式、部分编码及自定义前缀。任意秘密无法靠格式完整识别。笔记与经验在本机明文保存，切勿写入敏感信息。

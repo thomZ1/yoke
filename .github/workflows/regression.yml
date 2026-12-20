@@ -4,12 +4,17 @@ permissions:
   contents: read
 jobs:
   regression:
-    name: Yoke regression
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: ${{ github.event_name == 'push' && github.event.commits[0].id && github.event.commits.*.id || fromJSON(format('["{0}"]', github.sha)) }}
+    name: ${{ matrix.revision == github.sha && 'Yoke regression' || format('Yoke revision {0}', matrix.revision) }}
     runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ matrix.revision }}
           fetch-depth: 0
           persist-credentials: false
       - name: Use the Homebrew runtime supported by Seatbelt
@@ -28,7 +33,7 @@ jobs:
           python -m pip list --format=json > reports/packages.json
       - name: Run offline regression and compare collected tests
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           YOKE_SHELL_TEST: '1'
           YOKE_TEST_LOOPBACK: '1'
         run: |
@@ -46,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: regression-${{ github.sha }}-${{ github.run_attempt }}
+          name: regression-${{ matrix.revision }}-${{ github.run_attempt }}
           path: reports/
           if-no-files-found: error
           retention-days: 90

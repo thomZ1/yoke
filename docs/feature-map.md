@@ -40,7 +40,8 @@
 
 | 编号与目标 | 用户入口与边界 | 模块与证据 | 验收时独立核对 |
 |---|---|---|---|
-| UI-01 工作台 | `/help`、`/status`、进度、审批、中断、滚动 | terminal、view、commands · [只读面板](26-tui.md) · [xterm.js 视觉实测](27-p0.md) · [历史测试](terminal-qa.md) | 中文草稿切模式，缩窄窗口，看遮挡、残留色块、Esc 后恢复 |
+| CI-01 自动回归 | push、PR、手动触发，main 强制 Yoke regression | [节点报告与保留期](testing.md#github-主分支检查) | 核对提交、节点增删、未选、跳过和失败状态 |
+| UI-01 工作台 | `/help`、`/status`、进度、审批、中断、滚动 | terminal、view、commands · [原生复核向导](testing.md#terminalapp-手工复核) · [只读面板](26-tui.md) · [xterm.js 视觉实测](27-p0.md) · [历史测试](terminal-qa.md) | 中文草稿切模式，缩窄窗口，看遮挡、残留色块、Esc 后恢复 |
 | UI-02 设置 | `/settings` 管详情、自动压缩、权限及路由；save 按工作区与配置保存 | workbench · [测试](provider-qa.md) | 重开原目录恢复，另一目录不继承；显式 CLI 参数优先 |
 | MOD-01 模型连接 | `/provider`、`/provider help`，支持 Responses、Chat Completions、独立本地端点、ChatGPT 和可选 Codex CLI | runtime、providers、auth、codex · [局部](providers.md) | 用随机文件验证真实工具回填，断连时不偷偷切换计费方 |
 | MOD-02 选择模型 | `/provider models`、`/model`、`/model 服务商 模型`、`/provider check`。换路由新建对话 | provider_admin、commands · [实测](13-provider-workbench.md) | 列表可选不等于可推理。换后发任务，核对旧历史没转发；无效配置保留原会话 |
@@ -50,7 +51,7 @@
 | CTX-02 续聊 | `yoke chat --session NAME` 同目录同路由恢复，存档为本机明文。临时对话可用 `/new` | sessions、workbench · [测试](context.md) | 退出重启读回旧标记，历史写操作不得重放；命名会话限制切换 |
 | POL-01 模式与沙箱 | `/mode` 与 `/permissions` 叠加，`/plugins` 切内置组，`/tools` 看结果 | policy、tools · [测试](terminal-policy.md) | 切 Plan、read-only、strict 后分别发写请求，外部确认零写入 |
 | FILE-01 文件 | `read_file` 读工作区普通文件；`write_file` 只在已有 out/ 新建，禁止覆盖 | local · [局部](06-default.md) | 拒绝、批准、同名重试，确认内容与时间戳；链接与私有凭据不能读 |
-| SH-01 开发与测试 | macOS Seatbelt `shell`，默认前台 120 秒；Git 查询、项目解释器、逐次、任务与会话批准 | shell、sandbox、git_read · [局部](12-project-stories.md) | 临时项目先红后绿，查 git diff、退出码、越界拒绝和 .git/.venv 保护 |
+| SH-01 开发与测试 | macOS Seatbelt `shell`，默认前台 120 秒；Git 查询、项目解释器、逐次、任务与会话批准 | shell、sandbox、git_read · [性能基线](29-guardrails.md) · [局部](12-project-stories.md) | 临时项目先红后绿，查 git diff、退出码、越界拒绝和 .git/.venv 保护 |
 | SH-02 后台进程 | `process_start`、`process_poll`、`process_write`、`process_stop` | runner、loopback · [进程回收与强杀](19-jobs.md) | 轮询增量、输入、终止，切权限或退出后查进程是否回收 |
 | SH-03 依赖与网络 | 普通 Shell 离线，`pip_install` 装固定版本，`shell_network` 经批准获取允许地址 | install、network · [局部](12-project-stories.md) | 临时环境独立读回版本；核对服务端请求、拒绝重定向和名单外地址 |
 | SK-01 技能 | `/skills` 指定下一轮，`--skill` 固定；`load_skill` 按需载入，通常先发索引 | local、imports · [局部](mcp.md) | 正文放随机规则，区分索引可见、自动选中、显式加载和禁用 |
@@ -68,7 +69,7 @@
 | ID | 使用入口 | 模块 | 验收时独立核对 |
 |---|---|---|---|
 | FILE-02 原生编辑 | `edit_file`、`apply_patch`、`file_diff`、`rollback_file` | edit | 真实修复，审阅补丁，外部复测，再逐字节还原。仅覆盖本会话原生修改  [eea8045 · 补丁修复、拒绝和回滚已实测](14-live.md) |
-| CTX-03 项目指令与记忆 | AGENTS.md、AGENTS.override.md、`/memory`、`/memory add 内容`、`/memory clear`、`/memory stats`、`/memory propose`、`/memory confirm`、`/memory capture`、list、search、forget、recall | project、experience · [跨对话实测](25-rsi.md) | 嵌套规则、重启和压缩后追问，跨目录不串记忆  [eea8045 · 父子指令与记忆已实测](14-live.md) |
+| CTX-03 项目指令与记忆 | AGENTS.md、AGENTS.override.md、`/memory`、`/memory add 内容`、`/memory clear`、`/memory stats`、`/memory propose`、`/memory confirm`、`/memory capture`、list、search、forget、recall、`/memory audit`，文件来源复核，关闭召回覆盖笔记和经验 | [记忆保护](usage.md#项目记忆的检查与来源) · project、experience · [跨对话实测](25-rsi.md) | 嵌套规则、重启和压缩后追问，跨目录不串记忆  [eea8045 · 父子指令与记忆已实测](14-live.md) |
 | CTX-04 分支 | `/fork 名称`，再用 chat --session 恢复 | context、workflow_commands | 原会话保持不变，同名冲突不覆盖  [eea8045 · 压缩后分支和重启已实测](14-live.md) |
 | AGT-01 并行只读任务 | 用户明确要求委派时用 `parallel_agents`，支持 explorer、reviewer、tester | agents、roles · [角色与失败汇总](25-rsi.md) | 两份随机文件分别取证，核对执行重叠、单支失败和取消；禁止递归和写入  [eea8045 · 两个只读任务重叠已实测](14-live.md) |
 | EXT-01 生命周期 | 用户配置 plugins 表，`/hooks` 切换 | hooks | 检查启动、工具前后、错误、结束；拒绝和超时不落盘  [eea8045 · 前置拒绝与生命周期已实测](14-live.md) |
@@ -128,3 +129,7 @@ be28b94 · macOS · gpt-6.3-astra high · WEB-01、MOD-03、UI-01/02。修复默
 0bffaa2 · macOS · Astra high · FILE-02、POL-01、MOD-03。[本机公开任务](28-bench.md)中 Terminal-Bench 2.0 适配题 2/2，Aider Python 5/5，独立判分通过。另测 HumanEval 5/5。仅 CLI，未跑官方全量与 TUI，临时环境已清理。后续见[第三期计划](phase3.md)。
 
 FILE-02、POL-01 · [文件读写教学实验](harness-lab.md)在离线模式与 Astra high 下分别验证批准和拒绝。错误值与虚假完成均未通过判分。示例、编辑、文件和权限回归 52 通过，另有 18 个子测试通过。仅验证教学 CLI，未改动工作台。
+
+### 工程加固 · fcd6310 → bc39a18
+
+CTX-03、AGT-02、SH-01、CI-01、UI-01/02 · [首试与复核](29-guardrails.md)。敏感笔记拒写、旧数据隔离、来源失效停用和真实订阅 PTY 通过。GitHub 首轮 3 项失败，改用 Homebrew 后通过并启用主分支检查。原生 Terminal.app 可视验收受阻，待补系统输入法、字体、焦点和缩放。
