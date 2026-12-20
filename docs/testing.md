@@ -32,3 +32,5 @@ python .agents/skills/yoke-acceptance/scripts/check_map.py
 4. 真实终端可视检查受限时，分别记录 PTY 和桌面证据。保留失败记录，再用新数据复试。不要把模拟响应当作供应商实测。
 
 [本轮结果](24-results.md) · [历史 14 项基准](23-benchmark.md) · [故障注入](23-faults.md)
+
+同一进程 low 切 high 的订阅实测单独运行 `python -m pytest -q -s tests/subscription_continuity.py`，会消耗订阅额度。见[出站与回显证据](25-rsi.md)。

@@ -4,7 +4,7 @@
 
 [一分钟上手](#一分钟上手) · [主干能力](#主干能力) · [工作流与扩展](#工作流与扩展) · [排障与缺口](#排障与缺口) · [验收记录](#验收记录) · [项目验收 Skill](../.agents/skills/yoke-acceptance/SKILL.md)
 
-一期收敛前基准为 `08ed172`，架构里程碑合入 `40d4de2`。参阅[开发轨迹与源码导读](development-guide.md)。[二期路线图](roadmap.md)与[实战任务](rsi-lab.md)仅为计划，未计入主干能力。
+二期候选见[开发和真实验收](25-rsi.md)，包含按地图分组的覆盖范围与受阻项。一期收敛前基准为 `08ed172`，架构里程碑合入 `40d4de2`。参阅[开发轨迹与源码导读](development-guide.md)。[二期路线图](roadmap.md)与[实战任务](rsi-lab.md)保留原始规划，下列 RSI 功能需使用候选分支。
 
 ## 一分钟上手
 
@@ -40,11 +40,11 @@
 
 | 编号与目标 | 用户入口与边界 | 模块与证据 | 验收时独立核对 |
 |---|---|---|---|
-| UI-01 工作台 | `/help`、`/status`、进度、审批、中断、滚动 | terminal、view、commands · [测试](terminal-qa.md) | 中文草稿切模式，缩窄窗口，看遮挡、残留色块、Esc 后恢复 |
+| UI-01 工作台 | `/help`、`/status`、进度、审批、中断、滚动 | terminal、view、commands · [只读面板与窄屏复测](26-tui.md) · [历史测试](terminal-qa.md) | 中文草稿切模式，缩窄窗口，看遮挡、残留色块、Esc 后恢复 |
 | UI-02 设置 | `/settings` 管详情、自动压缩、权限及路由；save 按工作区与配置保存 | workbench · [测试](provider-qa.md) | 重开原目录恢复，另一目录不继承；显式 CLI 参数优先 |
 | MOD-01 模型连接 | `/provider`、`/provider help`，支持 Responses、Chat Completions、独立本地端点、ChatGPT 和可选 Codex CLI | runtime、providers、auth、codex · [局部](providers.md) | 用随机文件验证真实工具回填，断连时不偷偷切换计费方 |
 | MOD-02 选择模型 | `/provider models`、`/model`、`/model 服务商 模型`、`/provider check`。换路由新建对话 | provider_admin、commands · [实测](13-provider-workbench.md) | 列表可选不等于可推理。换后发任务，核对旧历史没转发；无效配置保留原会话 |
-| MOD-03 思考强度 | `/effort low`、`/effort default` 或 `--effort`，范围由服务商配置决定 | effort、providers · [实测](13-provider-workbench.md) | 调整后追问上一轮；测试端核对请求字段，default 省略。无法推断模型内部耗算 |
+| MOD-03 思考强度 | `/effort low`、`/effort default` 或 `--effort`，范围由服务商配置决定 | effort、providers · [同进程 low → high](25-rsi.md) · [历史实测](13-provider-workbench.md) | 调整后追问上一轮；测试端核对请求字段，default 省略。无法推断模型内部耗算 |
 | CORE-01 执行循环 | 自然语言任务，自动提供时间、工具目录，调用与结果按 ID 回填；`clock_now`、`--timezone` | core、instructions、tools · [局部](04-blueprint-stories.md) | 读取随机文件再结合本地日期作答，核对时区、结果和调用顺序 |
 | CTX-01 压缩 | `/context`、`/compact`、`/settings auto`；默认估算 75% 尝试压缩，目标 40% | context · [测试](context.md) | 将早期约束与近期工具结果分开设题，确认真的发生压缩后再追问 |
 | CTX-02 续聊 | `yoke chat --session NAME` 同目录同路由恢复，存档为本机明文。临时对话可用 `/new` | sessions、workbench · [测试](context.md) | 退出重启读回旧标记，历史写操作不得重放；命名会话限制切换 |
@@ -68,9 +68,9 @@
 | ID | 使用入口 | 模块 | 验收时独立核对 |
 |---|---|---|---|
 | FILE-02 原生编辑 | `edit_file`、`apply_patch`、`file_diff`、`rollback_file` | edit | 真实修复，审阅补丁，外部复测，再逐字节还原。仅覆盖本会话原生修改  [eea8045 · 补丁修复、拒绝和回滚已实测](14-live.md) |
-| CTX-03 项目指令与记忆 | AGENTS.md、AGENTS.override.md、`/memory`、`/memory add 内容`、`/memory clear` | project | 嵌套规则、重启和压缩后追问，跨目录不串记忆  [eea8045 · 父子指令与记忆已实测](14-live.md) |
+| CTX-03 项目指令与记忆 | AGENTS.md、AGENTS.override.md、`/memory`、`/memory add 内容`、`/memory clear`、`/memory stats`、`/memory propose`、`/memory confirm`、`/memory capture`、list、search、forget、recall | project、experience · [跨对话实测](25-rsi.md) | 嵌套规则、重启和压缩后追问，跨目录不串记忆  [eea8045 · 父子指令与记忆已实测](14-live.md) |
 | CTX-04 分支 | `/fork 名称`，再用 chat --session 恢复 | context、workflow_commands | 原会话保持不变，同名冲突不覆盖  [eea8045 · 压缩后分支和重启已实测](14-live.md) |
-| AGT-01 并行只读任务 | 用户明确要求委派时用 `parallel_agents` | agents | 两份随机文件分别取证，核对执行重叠、单支失败和取消；禁止递归和写入  [eea8045 · 两个只读任务重叠已实测](14-live.md) |
+| AGT-01 并行只读任务 | 用户明确要求委派时用 `parallel_agents`，支持 explorer、reviewer、tester | agents、roles · [角色与失败汇总](25-rsi.md) | 两份随机文件分别取证，核对执行重叠、单支失败和取消；禁止递归和写入  [eea8045 · 两个只读任务重叠已实测](14-live.md) |
 | EXT-01 生命周期 | 用户配置 plugins 表，`/hooks` 切换 | hooks | 检查启动、工具前后、错误、结束；拒绝和超时不落盘  [eea8045 · 前置拒绝与生命周期已实测](14-live.md) |
 | MAC-03 已退役 | YokeControl 与 YokeControl2 已移除 | [历史验收](15-live.md) | 默认路径见 MAC-04。 |
 | MAC-04 桌面 MCP | `/computer`、`/computer revoke`、`/mcp`、`/plugins` | desktop_mcp、desktop_review · [实测](17-desktop-recovery.md) | macOS 默认发现受限 Cua，显式白名单逐次审批，多窗操作和新观察核对通过。 |
@@ -78,7 +78,7 @@
 | MAC-06 操作与接管 | Ctrl+G、`/computer takeover`、`/computer resume`、纯截图、滚动、拖拽、菜单、剪贴板 | desktop_mcp、policy · [实测](19-qa.md)和[手势](19-gestures.md) | 授权后十轮跨应用读写、拒绝后无动作。滚动和拖选复试通过，菜单、剪贴板、多显示器待真机。 |
 | CTX-05 长任务 | `/task`、`task_step`、verify、model | tasks、sessions、retry · [实测](20-qa.md) | 强杀后验证落盘再解锁，30 分钟周期任务四次主动压缩后 11 个编号匹配。 |
 | SH-04 后台作业 | `/jobs`、`process_serve`、`process_list`、`process_logs`、`process_wait` | runner、loopback · [实测](21-qa.md) | WSGI 仅回环，浏览器读随机码，stop 后查端口。 |
-| AGT-02 隔离开发 | `/worktree` start、diff、apply、undo、discard | worktrees · [实测](22-qa.md) | 双代理分权，人工摘要批准，冲突不覆盖。 |
+| AGT-02 隔离开发 | `/worktree` start、check、diff、apply、undo、discard | [验证与单次修复](25-rsi.md)、worktrees · [实测](22-qa.md) | 双代理分权，人工摘要批准，冲突不覆盖。 |
 
 ## 排障与缺口
 
@@ -119,4 +119,6 @@
 
 新增一行时写明测试版本和是否有未提交内容、环境与模型、功能 ID、首次结果、修复后复测、脱敏证据链接、跳过或受阻原因、下一步和清理结果。正文只保留最新行为，详细过程放当轮报告。
 
-二期候选 CTX-03 经验召回、AGT-01 角色与证据、AGT-02 验证与修复，见[验收计划](25-rsi.md)，待验证。
+二期 0b2c4c4 · macOS · chatgpt / gpt-6.3-astra low 和 high。CTX-03、AGT-01/02、UI-01/02、POL-01、SH-01、MOD-03 完成 PTY 实操与独立核对，Terminal.app 可视验收受阻，原 Responses 搜索路由不兼容订阅，见[逐项记录与复测](25-rsi.md)。
+
+界面候选 b7ad84a、01d149c · 74×22 与 116×28 复测帮助、状态、Esc、冲突保护与中文草稿。合并轮常规 501 通过、7 未选，后续新增断言随视图套件 45 项通过。见[复测说明](26-tui.md)。
