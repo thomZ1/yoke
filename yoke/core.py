@@ -31,6 +31,11 @@ class Session:
         self.now = now or (lambda: datetime.now(config["zone"]))
         self.tick, self.verifier = monotonic, verifier
         self.tools = [*tools, Tool("clock_now", "Current local time", schema(), "read", self.clock)]
+        self.project = config.get("_project")
+        if self.project and not config.get("_child") and config.get("agents", {}).get("enabled", True):
+            from .agents import parallel_tool
+
+            self.tools.append(parallel_tool(self))
         self.policy = Policy(self)
         self.history = [self.instructions()]
         self.ids = set()
@@ -59,9 +64,17 @@ class Session:
                 "When asked about a workspace file, call read_file first. Never infer contents from the name. "
                 "If asked for exact text only, output the text verbatim without explanation or Markdown. "
             )
+        if "edit_file" in available:
+            rules += "Prefer edit_file or apply_patch for code changes. Use file_diff to review. "
+        if "computer_window_observe" in available:
+            rules += (
+                "Use only computer_* tools for desktop tasks. Inspect windows first. "
+                "Act on fresh frames and verify changes. On stale windows re-list and re-observe. "
+                "Never work around denials. Never repeat a write with uncertain outcome. "
+            )
         if "shell" in available:
             rules += (
-                "For coding tasks use shell for workspace edits and tests. Keep commands short. "
+                "Use shell for tests and commands. Keep commands short. "
                 "Check exit_code and diagnostics, fix failures and rerun before claiming success. "
                 "Use process_start and process_poll for long jobs, pip_install for pinned wheels and shell_network for approved GETs. "
                 "Respect sandbox denials. Never switch tools to bypass restrictions. "
@@ -87,6 +100,8 @@ class Session:
             rules += "Load a matching skill before following its workflow. Skills: " + dump(
                 self.skills.index()
             )
+        if self.project:
+            rules += self.project.prompt()
         return dict(role="developer", content=rules)
 
     async def clock(self):

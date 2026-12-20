@@ -18,6 +18,10 @@ COMMANDS = {
     "skills": "选择下次请求使用的技能",
     "status": "查看工作区和会话配置",
     "context": "查看上下文占用",
+    "memory": "查看当前项目记忆 · add 内容 / clear",
+    "fork": "从当前对话创建命名分支",
+    "hooks": "查看或切换外部插件",
+    "computer": "原生电脑控制与观察授权",
     "compact": "整理历史，保留近期步骤",
     "new": "开始空白对话",
     "help": "键盘与操作说明",
@@ -48,6 +52,7 @@ EFFORT_LABELS = {
 }
 LABELS = {
     "shell": "Shell 命令",
+    "agents": "并行只读子任务",
     "web": "网页检索",
     "files": "工作区文件",
     "computer": "电脑控制",
@@ -94,6 +99,8 @@ def computer_status(cfg, visible):
     from .ax import capabilities
 
     backends = []
+    if "computer_apps" in visible:
+        backends.append("YokeControl · 原生 Helper")
     if "computer_app_status" in visible:
         backends.append("macOS 应用")
     if "computer_pad_observe" in visible:
@@ -105,7 +112,9 @@ def computer_status(cfg, visible):
     if "mcp__computer-use__list_apps" in visible:
         backends.append("computer-use MCP")
     info = "\n电脑控制 · " + (" / ".join(backends) or "当前不可用")
-    if cfg.get("computer", {}).get("enabled") or cfg.get("profile") == "pad":
+    if cfg.get("computer", {}).get("native"):
+        info += "\nHelper 权限 · /computer 查看"
+    elif cfg.get("computer", {}).get("enabled") or cfg.get("profile") == "pad":
         caps = capabilities()
         labels = {"accessibility": "设备控制 AX", "screen_capture": "屏幕录制", "post_event": "模拟输入"}
         info += "\n原生权限 · " + " · ".join(
@@ -196,6 +205,7 @@ async def execute(ui, text):
             "Tab 切换 Build / Plan · / 筛选命令 · Ctrl+P 命令面板 · ↑↓ 选择或翻历史\n"
             "Enter 发送或选择 · Ctrl+J 换行 · Esc 关闭或中断 · PgUp/PgDn 翻页 · Ctrl+D 退出\n"
             "/provider help 服务商管理 · /model [服务商] 模型 · /effort 思考强度\n"
+            "/memory add 项目记忆 · /fork 分支名 · /hooks 插件 · /computer 电脑控制\n"
             "/permissions 工具级沙箱 · /settings save 保存偏好"
         )
         return
@@ -208,6 +218,10 @@ async def execute(ui, text):
     if not s and name not in ("model", "provider"):
         ui.warn("未连接模型，请使用 /model 选择可用服务。")
         return
+    if name in ("memory", "fork", "hooks", "computer"):
+        from .workflow_commands import manage
+
+        return await manage(ui, name, args)
     if (
         name
         in (
@@ -313,6 +327,12 @@ async def execute(ui, text):
         ui.note("已整理历史" if changed else "暂无可压缩的历史")
     elif name == "context":
         stats = s.memory.stats()
+        if getattr(s, "project", None):
+            ui.note(
+                "项目规则 · "
+                + (", ".join(s.project.rules) or "无")
+                + f" · 项目记忆 {len(s.project.notes.encode())} 字节"
+            )
         ui.note(
             f"上下文约 {stats['estimated_tokens']:,} / {stats['window_tokens']:,} tokens · "
             f"{stats['items']} 项 · {stats['bytes']:,} 字节 · 已压缩 {stats['compactions']} 次"

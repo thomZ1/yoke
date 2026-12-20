@@ -2,6 +2,8 @@
 
 一个 Python 3.12 的 CLI Harness 样板。核心只有一个约定，模型决定下一步，Yoke 按调用 ID 校验、执行并回填工具结果。先读 [Session.loop](yoke/core.py)，再沿 [Context.request](yoke/context.py) 和 [dispatch](yoke/tools.py) 看上下文、权限及异常收尾。实现取舍见[调研与设计](docs/03-blueprint.md)，可验证的行为见[用户故事和验收证据](docs/04-blueprint-stories.md)。
 
+[独立工作流与使用说明](docs/14-native-workflows.md) · [macOS 原生控制](docs/macos-helper.md) · [真机验收与限制](docs/14-live.md)
+
 ## 快速使用
 
 在项目根目录执行。已有 .venv 时可以直接激活。
