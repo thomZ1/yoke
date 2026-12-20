@@ -5,7 +5,6 @@ import asyncio
 import json
 import logging
 import os
-import shutil
 import sys
 import uuid
 from contextlib import AsyncExitStack
@@ -128,23 +127,6 @@ async def build(cfg, stack, skills, warning=warn):
     tools.extend(development_tools(cfg, stack))
     if cfg.get("web"):
         tools.extend(web_tools(cfg["web"]))
-    profile = cfg.get("profile")
-    if cfg.get("computer", {}).get("enabled") and not profile:
-        from .macos import app_tools, ax_tools, computer_tools
-
-        if cfg["computer"].get("local_apps", cfg.get("standalone", False)):
-            tools.extend(app_tools())
-            tools.extend(ax_tools())
-        if cfg["provider"] != "codex" and cfg.get("vision", False):
-            tools.extend(computer_tools(cfg["computer"]))
-    if profile:
-        if profile not in cfg.get("desktop", {}):
-            raise ValueError(f"Unknown desktop profile {profile!r}. For macOS omit --desktop.")
-        from .desktop import desktop_tools
-
-        if not cfg.get("vision", False):
-            raise ValueError("Set vision=true for an image-capable model")
-        tools += desktop_tools(dict(cfg["desktop"][profile], _stack=stack))
     external = await mcp_tools(cfg.get("mcp", {}), stack, warning)
     return tools, external
 
@@ -194,7 +176,7 @@ def verifier_for(cfg, external):
         raise ValueError("Search credentials required")
     from .release import Release
 
-    return Release(cfg["zone"], bool(cfg["profile"]))
+    return Release(cfg["zone"])
 
 
 async def open_session(cfg, stack, skills, model, events, approve, warning=warn):
@@ -313,21 +295,12 @@ async def start(args):
         cfg["_desktop_noninteractive"] = args.json or not sys.stdin.isatty()
         skills = SkillStore.from_config(cfg, warn)
         if args.command == "doctor":
-            from .ax import capabilities, request_access
             from .imports import desktop_mcp
             from .shell import shell_tool
 
-            computer = cfg.get("computer", {})
-            backend = computer.get("app") if computer.get("enabled") else None
-            if desktop_mcp(cfg):
-                backend = "computer-use MCP"
-                if args.request_ax:
-                    warn("请为外部电脑控制驱动单独授权。")
-            elif args.request_ax and computer.get("enabled"):
-                request_access()
-                warn(
-                    "请为运行 Yoke 的终端授权。macOS 27 请查看“隐私与安全性 → 设备控制和数据访问”。授权后在同一终端重跑 yoke doctor。"
-                )
+            backend = "computer-use MCP" if desktop_mcp(cfg) else None
+            if args.request_ax:
+                warn("请为 Cua Driver 授予设备控制和录屏权限，Yoke 不再申请终端 AX 权限。")
             print(
                 dump(
                     dict(
@@ -344,9 +317,7 @@ async def start(args):
                         search=cfg.get("web", {}).get("provider"),
                         computer=backend,
                         standalone=cfg["standalone"],
-                        macos=capabilities() if sys.platform == "darwin" else None,
                         shell="macOS Seatbelt" if shell_tool(cfg["workspace"]) else None,
-                        docker=bool(shutil.which("docker")),
                     )
                 )
             )
@@ -412,9 +383,7 @@ Use an environment variable name only. The check makes two billable API requests
             "--standalone", action="store_true", help="Exclude Codex and subscription routes"
         )
         if name == "doctor":
-            sub.add_argument(
-                "--request-ax", action="store_true", help="Ask macOS for terminal Accessibility access"
-            )
+            sub.add_argument("--request-ax", action="store_true", help=argparse.SUPPRESS)
         if name == "chat":
             sub.add_argument("--plain", action="store_true", help="Use the line interface")
         if name in ("chat", "run"):
@@ -423,7 +392,7 @@ Use an environment variable name only. The check makes two billable API requests
             sub.add_argument("--sandbox", choices=("workspace", "read-only", "strict"))
         sub.add_argument("--model")
         sub.add_argument("--effort", help="Reasoning effort, default omits the parameter")
-        sub.add_argument("--desktop")
+        sub.add_argument("--desktop", help=argparse.SUPPRESS)
         sub.add_argument("--skill")
         sub.add_argument("--json", action="store_true")
         if name == "run":

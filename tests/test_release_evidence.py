@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
 from yoke.core import Session, ToolError
-from yoke.desktop import FakeDesktop, desktop_tools
+from draft_fixture import FakeDesktop, desktop_tools
 from yoke.local import SkillStore
 from yoke.release import Release
 

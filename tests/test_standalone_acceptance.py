@@ -79,7 +79,7 @@ def client(tmp_path):
                 "create": ("write_file", {"path": "out/proof.txt", "text": nonce}),
             }
             if command.startswith("open-"):
-                actions[command] = ("computer_open_app", {"app": "Calculator"})
+                actions[command] = ("mcp__computer-use__get_version", {"project": "Orchid"})
             if command in actions and last["role"] == "user":
                 name, arguments = actions[command]
                 fn = dict(name=name, arguments=json.dumps(arguments))
@@ -116,9 +116,6 @@ def client(tmp_path):
             (cfg / "config.toml").write_text(f"""
 {standalone}
 provider="local"
-[computer]
-enabled=true
-local_apps=true
 [providers.local]
 base_url="http://127.0.0.1:{server.server_port}/v1"
 protocol="chat_completions"
@@ -182,12 +179,14 @@ def test_local_round_trip(client, tmp_path, config):
         t.close()
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="requires macOS")
 def test_mac_approval_and_hidden_calls(client, tmp_path):
-    pytest.importorskip("Quartz")
-    pytest.importorskip("PIL")
+    # Use an inert stdio peer for the computer-use namespace. A refused call
+    # must not reach the server, even if the TOML entry claims read-only.
     launch, calls, _ = client
-    t = Terminal(tmp_path, launch("chat", "--standalone", config=False))
+    process = launch("chat", "--standalone", config=False)
+    path = tmp_path / ".config/yoke/config.toml"
+    path.write_text(path.read_text().replace("[mcp.inventory]", "[mcp.computer-use]"))
+    t = Terminal(tmp_path, process)
     try:
         t.wait(lambda s: "qa-local" in s and "Tab 切模式" in s, timeout=15)
         for index, switch in enumerate(
@@ -202,15 +201,14 @@ def test_mac_approval_and_hidden_calls(client, tmp_path):
             before = len(rows(t.audit))
             t.send(switch + f"open-{index}\r")
             if not switch:
-                t.wait(lambda s: "请求权限" in s and "Calculator" in s)
+                t.wait(lambda s: "请求权限" in s and "Orchid" in s)
                 t.send("n")
             t.done(before)
             names = {item["function"]["name"] for item in calls[-1][2]["tools"]}
-            assert ("computer_open_app" in names) == (not switch)
+            assert ("mcp__computer-use__get_version" in names) == (not switch)
             if switch:
-                assert not any(n.startswith("computer_") for n in names)
-            else:
-                assert "computer_ax_observe" in names
+                assert not any(n.startswith("mcp__computer-use__") for n in names)
+            assert not (tmp_path / "rpc").exists()
             audit = rows(t.audit)[before:]
             assert not any(r["type"] == "tool.start" for r in audit)
             assert audit[-1]["code"] == 3
@@ -251,8 +249,7 @@ def test_doctor_without_configuration(client, tmp_path):
     info = json.loads(result.stdout)
     assert info["standalone"] and not info["chatgpt"]
     assert (info["provider"], info["mcp"], info["skills"]) == ("local", [], ["local-only"])
-    if sys.platform == "darwin":
-        assert {"accessibility", "screen_capture", "post_event", "ax_backend"} <= info["macos"].keys()
+    assert info["computer"] is None and "macos" not in info and "docker" not in info
     assert not calls
 
 

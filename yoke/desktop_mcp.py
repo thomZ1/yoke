@@ -1,5 +1,7 @@
 """Optional macOS window scope for Cua Driver's individual MCP tools."""
 
+from time import monotonic
+
 from .desktop_pixels import check_pixels, frame
 from .tools import ToolError, schema
 
@@ -157,6 +159,7 @@ class WindowScope:
             if action:
                 if (
                     not self.snapshot
+                    or monotonic() >= self.expires
                     or self.snapshot[0] != target
                     or (element_token and self.snapshot[1] != element_token.split(":")[0])
                 ):
@@ -218,6 +221,7 @@ class WindowScope:
                     result = dict(structuredContent=state, image=image, content=[], isError=False)
                 if self.frame or state.get("snapshot_id"):
                     self.snapshot = target, state.get("snapshot_id")
+                    self.expires = monotonic() + 90
             return result
 
         tool.prepare, tool.handler = prepare, scoped

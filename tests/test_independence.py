@@ -11,21 +11,14 @@ from yoke.release import Release
 from yoke.tools import ToolError
 
 
-def test_doctor_prompts_only_on_request(tmp_path, monkeypatch, capsys):
+def test_doctor_explains_external_permissions(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HOME", str(tmp_path))
-    cfg = tmp_path / ".config/yoke/config.toml"
-    cfg.parent.mkdir(parents=True)
-    cfg.write_text("[computer]\nenabled=true\nlocal_apps=true\n")
-    request = Mock()
-    monkeypatch.setattr("yoke.ax.request_access", request)
     monkeypatch.setattr(sys, "argv", ["yoke", "doctor", "--standalone"])
     assert main() == 0
-    request.assert_not_called()
     assert json.loads(capsys.readouterr().out)["provider"] == "local"
     sys.argv.append("--request-ax")
     assert main() == 0
-    request.assert_called_once_with()
-    assert "设备控制和数据访问" in capsys.readouterr().err
+    assert "Cua Driver" in capsys.readouterr().err
 
 
 def test_release_blocks_alternative_inputs():
@@ -85,18 +78,3 @@ async def test_loopback_offline_has_actionable_error():
         request = compatible(client, "http://127.0.0.1:8080/v1", "local", "chat_completions")
         with pytest.raises(Stop, match="本地模型服务"):
             await request([], [])
-
-
-async def test_no_late_desktop_frame():
-    from unittest.mock import AsyncMock
-
-    from yoke.desktop import DockerLab
-
-    lab = object.__new__(DockerLab)
-    lab.process = Mock()
-    lab.process.stdin.drain = AsyncMock()
-    lab.process.stdout.readline = AsyncMock(side_effect=TimeoutError)
-    lab.close = AsyncMock()
-    with pytest.raises(TimeoutError):
-        await lab.exchange({"action": "observe"})
-    lab.close.assert_awaited_once()

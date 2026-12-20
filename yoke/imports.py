@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _TRANSPORT = ("command", "args", "env", "env_vars", "cwd", "url", "bearer_token_env_var")
-_CUA = "unified-computer-use@openai-bundled"
 
 
 @dataclass(frozen=True)
@@ -120,13 +119,6 @@ def _skills(cfg, options, path, source, plugins):
         }
 
 
-def _computer(cfg, plugins, sources):
-    """The bundled CUA bridge requires a live host turn. Use independent local adapters."""
-    if _CUA in plugins:
-        cfg["_host_computer"] = True
-    local_devices(cfg, browser="browser@openai-bundled" in plugins and "browser" not in sources)
-
-
 def desktop_mcp(cfg):
     server = cfg.get("mcp", {}).get("computer-use")
     return isinstance(server, dict) and server.get("enabled", True) is True
@@ -143,28 +135,26 @@ def dynamic_desktop(cfg):
     return isinstance(cfg.get("mcp", {}).get("computer-use"), DynamicDesktop)
 
 
-def default_desktop(cfg, warn):
-    """Only use a fixed system install. Explicit settings always take priority."""
+def default_desktop(cfg, warn, *, automatic=True):
+    """Never translate a legacy app or capture grant into a dynamic Cua grant."""
     computer = cfg.get("computer", {})
-    if computer.get("driver") == "cua":
-        if computer.get("native") or computer.get("local_apps"):
-            raise ValueError("Choose Cua or the legacy computer backend")
-        if computer.get("enabled", True) is not True:
-            return
-        computer.pop("enabled", None)  # Only the legacy AX adapter uses this switch.
-    elif "computer" in cfg and "enabled" in computer and not computer.get("native"):
+    if not isinstance(computer, dict):
+        raise ValueError("Expected [computer] settings")
+    if computer.get("enabled") is False:
         return
-    if computer.get("native"):
-        if computer.get("enabled"):
-            warn("旧版 native 控制已停用。请按 examples/cua.toml 迁移，核对应用白名单。")
-        computer["enabled"] = False
+    driver = computer.get("driver")
+    allowed = {"driver", "enabled", "approval", "max_actions", "task_timeout_sec", "apps", "windows"}
     if (
-        sys.platform != "darwin"
-        or cfg.get("profile")
-        or computer.get("native")
-        or computer.get("driver", "cua") != "cua"
-        or "computer-use" in cfg.get("mcp", {})
+        driver not in (None, "cua")
+        or computer.keys() - allowed
+        or ("enabled" in computer and (driver is None or computer["enabled"] is not True))
     ):
+        raise ValueError(
+            'Remove legacy [computer] options and select driver="cua" after reviewing access.'
+        )
+    if not automatic and not driver:
+        return
+    if sys.platform != "darwin" or "computer-use" in cfg.get("mcp", {}):
         return
     import pwd
     from importlib.util import find_spec
@@ -229,6 +219,8 @@ def _automatic_servers(cfg, source, plugins, warn):
     servers = cfg.setdefault("mcp", {})
     sources = source.get("mcp_servers", {})
     for name, entry in sources.items():
+        if name == "computer-use":
+            continue  # Never replace missing Cua with an automatically imported desktop bridge.
         if name in servers or not isinstance(entry, dict) or entry.get("enabled", True) is not True:
             continue
         try:
@@ -242,7 +234,7 @@ def _automatic_servers(cfg, source, plugins, warn):
             servers[name] = server
         except (TypeError, ValueError, RuntimeError, FileNotFoundError):
             warn(f"Skipping incompatible Codex MCP {name}")
-    _computer(cfg, plugins, sources)
+    local_devices(cfg, browser="browser@openai-bundled" in plugins and "browser" not in sources)
 
 
 def apply_imports(cfg, warn, *, automatic=False):

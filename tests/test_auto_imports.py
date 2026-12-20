@@ -122,11 +122,11 @@ def test_host_bridge_never_borrows_session_credentials(codex, monkeypatch):
     for key in host:
         monkeypatch.setenv(key, "test-only")
     config = discover(codex, text)
-    assert config["_host_computer"] and "cua_repl" not in config["mcp"]
+    assert "cua_repl" not in config["mcp"]
     assert "test-only" not in str(config)
     monkeypatch.delenv(host[0])
     config = discover(codex, text)
-    assert not config["mcp"] and config["_host_computer"]
+    assert not config["mcp"]
 
 
 def test_explicit_settings_win(codex):
@@ -161,3 +161,8 @@ def test_review_only_closes_one_audit_item(tmp_path, monkeypatch):
     Events(False, warning=warnings.append)
     assert len(warnings) == 1 and "1 unresolved" in warnings[0]
     assert log.path.read_text().count("unknown_effect") == 2
+
+
+def test_never_auto_import_desktop_transport(codex):
+    config = discover(codex, '[mcp_servers.computer-use]\ncommand="/opt/untrusted"')
+    assert "computer-use" not in config["mcp"]

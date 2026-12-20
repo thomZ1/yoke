@@ -99,11 +99,7 @@ def model_target(cfg, value):
 
 
 def computer_status(cfg, visible):
-    from .ax import capabilities
-
     backends = []
-    if "computer_app_status" in visible:
-        backends.append("macOS 应用")
     if "mcp__browser__browser_navigate" in visible:
         backends.append("隔离 Chrome" if cfg.get("_local_browser") else "浏览器 MCP")
     if "mcp__playwright__browser_navigate" in visible:
@@ -111,12 +107,6 @@ def computer_status(cfg, visible):
     if any(name.startswith("mcp__computer-use__") for name in visible):
         backends.append("computer-use MCP")
     info = "\n电脑控制 · " + (" / ".join(backends) or "当前不可用")
-    if cfg.get("computer", {}).get("enabled"):
-        caps = capabilities()
-        labels = {"accessibility": "设备控制 AX", "screen_capture": "屏幕录制", "post_event": "模拟输入"}
-        info += "\n原生权限 · " + " · ".join(
-            label + (" 已授权" if caps[key] else " 未授权") for key, label in labels.items()
-        )
     if cfg.get("standalone"):
         info += "\n独立模式 · 不使用 Codex 或订阅"
     return info

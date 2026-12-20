@@ -10,7 +10,7 @@ from .codex import preferences
 from .config import configuration as configuration
 from .config import requested_provider, restore_route, route_config
 from .effort import effort_value
-from .imports import apply_imports, default_desktop, desktop_mcp, local_devices
+from .imports import apply_imports, default_desktop, local_devices
 from .providers import api_model, choose_provider
 
 
@@ -53,10 +53,9 @@ def configure(args, auth, warn, *, saved_route=None):
         "tools",
     }
     requested = requested_provider(args, cfg)
-    cfg["profile"] = args.desktop
-    computer = cfg.get("computer", {})
-    if auto or computer.get("native") or computer.get("driver") == "cua":
-        default_desktop(cfg, warn)
+    if args.desktop is not None or "desktop" in cfg:
+        raise ValueError('Remove --desktop and [desktop.*]. For macOS use [computer] driver="cua".')
+    default_desktop(cfg, warn, automatic=auto)
     if cfg["standalone"]:
         requested = requested or "local"
         web = cfg.get("web", {})
@@ -69,10 +68,6 @@ def configure(args, auth, warn, *, saved_route=None):
         apply_imports(cfg, warn, automatic=auto)
         if cfg.get("browser", {}).get("enabled") and not cfg.get("_local_browser"):
             local_devices(cfg, browser=True)
-    if desktop_mcp(cfg) and (cfg["profile"] or cfg.get("computer", {}).get("enabled")):
-        raise ValueError(
-            "Select one desktop backend. For MCP set [computer] enabled=false and omit --desktop."
-        )
     status = auth.status() if requested in (None, "chatgpt") else {}
     default_model = cfg.get("model") or os.getenv(cfg.get("model_env", "YOKE_MODEL"))
     provider = choose_provider(
@@ -190,10 +185,6 @@ async def connect(stack, cfg, auth, status, prefs):
                 raise ValueError("Unsupported Codex web mode")
             web["_hosted"] = codex
         if provider == "codex":
-            if cfg.get("profile") or (
-                cfg.get("computer", {}).get("enabled") and not cfg.get("_host_computer")
-            ):
-                raise ValueError("Desktop images require a direct provider")
             codex.model = cfg["model"] or codex.model
             codex.effort = effort_value(cfg, codex.effort)
             cfg["model_reasoning_effort"] = codex.effort or "default"
