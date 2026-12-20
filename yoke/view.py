@@ -196,6 +196,14 @@ def approval(s, width, height):
 
 def progress(s, width):
     if s.get("approval"):
+        if scope := s.get("desktop_scope"):
+            label = {
+                "task": "本任务",
+                "auto": "本任务",
+                "session": "本会话",
+                "always": "申请并逐次确认",
+            }[scope]
+            return row(width, ("warn", f"  Y 允许{label}    N / Enter / Esc 拒绝"))
         extra = "    A 本会话相同命令" if s.get("reusable") else ""
         return row(width, ("warn", "  Y 仅本次" + extra + "    N / Enter / Esc 拒绝"))
     if s.get("menu"):

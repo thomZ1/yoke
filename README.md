@@ -66,7 +66,7 @@ localhost_ports = [8000]
 
 ### macOS 电脑控制
 
-在 macOS 安装 Cua Driver 和 `python -m pip install -e '.[macos]'`，将设备控制、录屏权限授予 Cua Driver。直接启动 `yoke`，在 Build + workspace 下查看 `/computer` 和 `/tools`。默认只允许文本编辑和访达，逐次审批窗口观察与操作。旧版 native 配置需按[示例](examples/cua.toml)替换。窗口内容可能发送给当前模型。
+在 macOS 安装 Cua Driver 和 `python -m pip install -e '.[macos]'`，将设备控制、录屏权限授予 Cua Driver。直接启动 `yoke`，在 Build + workspace 下查看 `/computer` 和 `/tools`。默认按一次用户任务联合申请应用权限，敏感或不确定的操作另行确认或拒绝。用 `/computer mode` 选择策略，详见[桌面授权](docs/macos.md)。窗口内容可能发送给当前模型。
 
 [控制范围与授权](docs/macos.md) · [技术设计](docs/07-macos-design.md) · [实测记录](docs/08-macos-stories.md)
 
@@ -105,7 +105,7 @@ yoke chat --config .venv/example.toml --workspace examples
 | 管理长对话 | 用 `/context` 查看估算值，`/compact` 整理历史。`yoke chat --session study` 在相同目录和路由保存与恢复明文历史。详见[上下文](docs/context.md)。 |
 | 导入 Codex MCP、Skill 或连接 HTTP 服务 | [按名称选择并配置权限](docs/mcp.md)。默认交互入口会连接用户已启用的兼容 MCP，并逐次确认调用。 |
 | 可控浏览器 | 按[隔离浏览器说明](docs/mcp.md#隔离浏览器)安装依赖，执行 `python examples/demo_config.py --browser > .venv/browser.toml`，再执行 `yoke chat --config .venv/browser.toml --workspace examples`。 |
-| Mac 桌面 | [受限应用控制和 TextEdit](docs/macos.md)，每次操作单独确认。 |
+| Mac 桌面 | [受限应用控制和 TextEdit](docs/macos.md)，任务级授权与操作核验。 |
 
 ### 默认使用 ChatGPT 套餐直连
 

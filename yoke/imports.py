@@ -135,9 +135,25 @@ def desktop_mcp(cfg):
 _DRIVER = Path("/Applications/CuaDriver.app/Contents/MacOS/cua-driver")
 
 
+class DynamicDesktop(dict):
+    """Only the verified local Cua declaration can opt into dynamic grants."""
+
+
+def dynamic_desktop(cfg):
+    return isinstance(cfg.get("mcp", {}).get("computer-use"), DynamicDesktop)
+
+
 def default_desktop(cfg, warn):
     """Only use a fixed system install. Explicit settings always take priority."""
     computer = cfg.get("computer", {})
+    if computer.get("driver") == "cua":
+        if computer.get("native") or computer.get("local_apps"):
+            raise ValueError("Choose Cua or the legacy computer backend")
+        if computer.get("enabled", True) is not True:
+            return
+        computer.pop("enabled", None)  # Only the legacy AX adapter uses this switch.
+    elif "computer" in cfg and "enabled" in computer and not computer.get("native"):
+        return
     if computer.get("native"):
         if computer.get("enabled"):
             warn("旧版 native 控制已停用。请按 examples/cua.toml 迁移，核对应用白名单。")
@@ -145,7 +161,8 @@ def default_desktop(cfg, warn):
     if (
         sys.platform != "darwin"
         or cfg.get("profile")
-        or "computer" in cfg
+        or computer.get("native")
+        or computer.get("driver", "cua") != "cua"
         or "computer-use" in cfg.get("mcp", {})
     ):
         return
@@ -160,7 +177,11 @@ def default_desktop(cfg, warn):
     if not all(find_spec(m) for m in ("Quartz", "AppKit")):
         warn("Cua Driver 需要安装 Yoke 的 macos 可选依赖。")
         return
-    cfg.setdefault("mcp", {})["computer-use"] = dict(
+    windows = computer.get("windows", {})
+    if not isinstance(windows, dict) or not all(type(v) is int and v > 0 for v in windows.values()):
+        raise ValueError("computer.windows requires a positive window ID per app")
+    cfg.setdefault("mcp", {})["computer-use"] = DynamicDesktop(
+        windows=windows,
         command=str(_DRIVER),
         args=["mcp", "--legacy-mcp"],
         tools=[
@@ -172,7 +193,6 @@ def default_desktop(cfg, warn):
             "press_key",
             "hotkey",
         ],
-        _apps={"com.apple.TextEdit", "com.apple.finder"},
         startup_seconds=30,
     )
 

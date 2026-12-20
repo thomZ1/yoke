@@ -285,6 +285,7 @@ async def start(args):
     while True:
         auth = Auth()
         cfg, status, prefs = configure(args, auth, warn)
+        cfg["_desktop_noninteractive"] = args.json or not sys.stdin.isatty()
         roots = cfg.get("skill_roots", ["~/.config/yoke/skills"])
         skills = SkillStore([Path(p).expanduser() for p in roots], warn, cfg.get("_skill_filters"))
         if args.command == "doctor":

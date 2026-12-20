@@ -67,9 +67,18 @@ class Session:
             )
         if "edit_file" in available:
             rules += "Prefer edit_file or apply_patch for code changes. Use file_diff to review. "
+        request = next((n for n in available if n.endswith("desktop_request")), None)
+        if self.policy.desktop and request:
+            rules += (
+                f"For desktop tasks FIRST call {request} ONCE with ALL required apps together. "
+                "Request observe for reading, navigate for navigation, control for editing or launching. "
+                "Use exact bundle IDs or app names. Use desktop_find only for unknown app names. "
+                "Request again on each new user turn. Use browser MCP for websites. "
+                "Never use shell or scripts to interact with the desktop. "
+            )
         if any(name.startswith("mcp__computer-use__") for name in available):
             rules += (
-                "For desktop tasks use only mcp__computer-use__ tools. Scope observations to the requested "
+                "For window actions use only mcp__computer-use__ tools. Scope observations to the requested "
                 "app and window, never the entire desktop. Prefer background input to verified targets. "
                 "Observe before every action and verify afterward. On focus changes refresh the target. "
                 "Use list_windows with title_contains for known titles. For window shortcuts use "
@@ -134,9 +143,14 @@ class Session:
         except TimeoutError:
             code, answer = 5, "deadline"
         except (KeyboardInterrupt, asyncio.CancelledError):
+            if self.policy.desktop:
+                self.policy.desktop.revoke()
             code, answer = 130, "cancelled"
         except Exception as exc:
             code, answer = 4, type(exc).__name__
+        finally:
+            if self.policy.desktop:
+                self.policy.desktop.end_turn()
         for cid, call in list(self.pending.items()):
             close_call(self, call, "unknown_effect" if cid in self.uncertain else "skipped", answer)
         if self.uncertain:
@@ -242,7 +256,7 @@ class Session:
         failed = acted = False
         for call in calls:
             tool = table.get(call["name"])
-            action = tool is not None and tool.effect == "input"
+            action = tool is not None and tool.effect == "input" and tool.name != "desktop_request"
             ok = await dispatch(self, call, table, failed or (acted and action))
             failed |= not ok
             acted |= action

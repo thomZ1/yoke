@@ -50,7 +50,7 @@ def test_scoped_default(configured):
     server = cfg["mcp"]["computer-use"]
     spec = tomllib.loads(Path("examples/cua.toml").read_text())["mcp_servers"]["computer-use"]
     assert server["args"] == spec["args"]
-    assert server["_apps"] == set(spec["allowed_apps"])
+    assert imports.dynamic_desktop(cfg) and "_apps" not in server
     assert server["tools"] == spec["enabled_tools"]
     assert "computer" not in cfg and not server.get("required")
 
@@ -79,3 +79,12 @@ def test_preserve_disabled_explicit_and_other_platforms(configured, monkeypatch)
 def test_isolated_home(configured, monkeypatch):
     monkeypatch.setattr("pwd.getpwuid", lambda uid: SimpleNamespace(pw_dir="/other/home"))
     assert not imports.desktop_mcp(configured()[0])
+
+
+def test_dynamic_driver_and_window_scope(configured):
+    cfg, _ = configured('[computer]\ndriver="cua"\nenabled=true\nwindows={"org.example.App"=42}')
+    assert imports.dynamic_desktop(cfg)
+    assert not cfg["computer"].get("enabled")
+    assert cfg["mcp"]["computer-use"]["windows"] == {"org.example.App": 42}
+    with pytest.raises(ValueError, match="positive"):
+        configured('[computer]\ndriver="cua"\nwindows={"org.example.App"=false}')

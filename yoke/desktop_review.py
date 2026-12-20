@@ -31,6 +31,12 @@ class DesktopReview:
         if token and old and _detached(old):
             raise ToolError("stale_frame", "Cannot target a detached editor. Observe its parent window.")
         self.expect = args.get("expect", {})
+        # A whole-field write has an exact postcondition even if the model omits it.
+        if checks.apps is None and "value" in args:
+            expected = {"value": args["value"]}
+            if self.expect and self.expect != expected:
+                raise ToolError("invalid_args", "Expected value must match the requested replacement")
+            self.expect = expected
         if "title" in self.expect:
             self.before = _windows()
         if "value" in self.expect:
@@ -72,6 +78,7 @@ class DesktopChecks:
         self.apps, self.elements = apps, []
 
     def attach(self, name, tool):
+        tool.checks = self
         if name == "get_window_state":
             observe = tool.handler
 
@@ -107,7 +114,7 @@ class DesktopChecks:
                 properties=dict(
                     closed={"const": True},
                     title=text,
-                    app={"enum": sorted(self.apps)},
+                    app={"enum": sorted(self.apps)} if self.apps is not None else text,
                     value={"type": "string"},
                 ),
                 additionalProperties=False,

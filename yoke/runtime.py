@@ -76,7 +76,8 @@ def configure(args, auth, warn):
     }
     requested = args.provider or cfg.get("provider") or cfg.get("default_provider")
     cfg["profile"] = args.desktop
-    if auto or cfg.get("computer", {}).get("native"):
+    computer = cfg.get("computer", {})
+    if auto or computer.get("native") or computer.get("driver") == "cua":
         default_desktop(cfg, warn)
     if cfg["standalone"]:
         requested = requested or "local"

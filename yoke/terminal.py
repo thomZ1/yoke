@@ -134,7 +134,8 @@ class Terminal:
         elif kind == "tool.request":
             self.progress("正在检查权限 · " + row["name"])
         elif kind == "tool.start":
-            self.progress("正在执行 · " + row["name"])
+            task = f"{row['app']} · 第 {row['action']} 次 · " if "action" in row else ""
+            self.progress("正在执行 · " + task + row["name"])
             if self.state["detail"]:
                 self.note(f"{row['name']}  ·  {row['source']}", "tool")
         elif kind == "tool.reviewed":
@@ -167,6 +168,12 @@ class Terminal:
         info = f"{tool.name}  ·  {tool.source}  ·  {tool.effect}"
         if tool.source == "mcp:computer-use":
             info += "\n电脑控制 · 窗口内容或截图可能发送给当前模型，请核对目标"
+            if tool.name == "desktop_request":
+                desktop = self.session.policy.desktop
+                info += f"\n授权模式 {desktop.mode} · observe 查看 · navigate 导航 · control 启动、编辑及保存（可能切换前台）"
+                info += "\n允许读取所选应用的窗口列表和首个目标窗口。高风险操作另行确认或禁止。"
+                if pins := self.session.cfg.get("computer", {}).get("windows"):
+                    info += "\n窗口限制 " + dump(pins)
             if tool.name == "mcp__computer-use__hotkey":
                 info += "\n发送快捷键可能触发 macOS 自动化授权，请核对请求方和目标应用"
         if tool.name in ("apply_patch", "edit_file", "rollback_file") and tool.source == "builtin":
@@ -179,7 +186,8 @@ class Terminal:
             info += "\n参数  " + dump(args)
         key = self.session.policy.grant_key(tool, args, target)
         reusable = bool(key)
-        self.state.update(approval=info, scroll=0, reusable=reusable)
+        scope = self.session.policy.desktop.mode if tool.name == "desktop_request" else None
+        self.state.update(approval=info, scroll=0, reusable=reusable, desktop_scope=scope)
         self.progress("等待批准")
         try:
             return await self.decision
@@ -311,6 +319,12 @@ class Terminal:
             if self.changing:
                 return
             text = self.text.strip()
+            if text == "/computer stop" and self.task:
+                if self.session and self.session.policy.desktop:
+                    self.session.policy.desktop.revoke()
+                self.task.cancel()
+                buffer.reset()
+                return
             choices = self.state.get("choices")
             if self.panel and choices:
                 key = choices[self.state["selected"]][0]
