@@ -20,3 +20,7 @@ class ReportTest(unittest.TestCase):
             report([dict(status="ok", role="tester", calls=1)])["summary"],
             dict(failed=[], calls=1, completed=1),
         )
+
+    def test_original_positions_with_multiple_failures(self):
+        rows = [dict(status=s, calls=1) for s in ("error", "ok", "error", "ok")]
+        self.assertEqual(report(rows)["summary"], dict(failed=[1, 3], calls=4, completed=2))
