@@ -16,8 +16,8 @@ from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import McpError
 
-from .core import Tool, ToolError
 from .imports import Discover, DynamicDesktop
+from .tools import Tool, ToolError
 
 
 class _StartupError(ValueError):

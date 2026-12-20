@@ -13,16 +13,13 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from .config import config_path, home, route_config
 from .effort import EFFORTS
 
 HELP = """/provider <名称> 切换服务商
 /provider add|edit 名称 URL 模型 环境变量名 [responses|chat_completions]
 /provider import [名称] 导入当前 Codex 自定义 API
 /provider models [名称] 获取模型列表 · /provider check 检查当前 API（会消耗额度）"""
-
-
-def home():
-    return Path.home() / ".config/yoke"
 
 
 def _key_path(name, url):
@@ -152,7 +149,7 @@ def configure_provider(args):
         raise ValueError("请填写环境变量名，勿粘贴密钥")
     if not model or protocol not in ("responses", "chat_completions"):
         raise ValueError(HELP)
-    path = home() / "config.toml"
+    path = config_path()
     doc = tomlkit.parse(path.read_text()) if path.exists() else tomlkit.document()
     if "provider" not in doc and "default_provider" not in doc:
         doc["provider"] = name
@@ -247,8 +244,6 @@ async def handle(ui, args):
     if action == "help":
         return ui.note(HELP)
     if action in ("add", "edit", "import"):
-        from .runtime import route_config
-
         if ui.args.config or (action == "import" and route_config(ui.args)["standalone"]):
             raise ValueError("请在默认配置下执行服务商管理")
         name = configure_provider(args)

@@ -5,7 +5,6 @@ import asyncio
 import json
 import logging
 import os
-import shutil
 import sys
 import uuid
 from contextlib import AsyncExitStack
@@ -114,37 +113,15 @@ async def prompt(message):
 
 async def build(cfg, stack, skills, warning=warn):
     from .edit import edit_tools
-    from .hooks import install
     from .mcp_bridge import mcp_tools
-    from .project import Project
     from .shell import development_tools
     from .web import web_tools
 
     tools = local_tools(cfg["workspace"], skills)
     tools.extend(edit_tools(cfg))
-    if cfg.get("_interactive") or cfg.get("_run_session"):
-        cfg["_project"] = Project(cfg)
-        await install(cfg, stack, warning)
     tools.extend(development_tools(cfg, stack))
     if cfg.get("web"):
         tools.extend(web_tools(cfg["web"]))
-    profile = cfg.get("profile")
-    if cfg.get("computer", {}).get("enabled") and not profile:
-        from .macos import app_tools, ax_tools, computer_tools
-
-        if cfg["computer"].get("local_apps", cfg.get("standalone", False)):
-            tools.extend(app_tools())
-            tools.extend(ax_tools())
-        if cfg["provider"] != "codex" and cfg.get("vision", False):
-            tools.extend(computer_tools(cfg["computer"]))
-    if profile:
-        if profile not in cfg.get("desktop", {}):
-            raise ValueError(f"Unknown desktop profile {profile!r}. For macOS omit --desktop.")
-        from .desktop import desktop_tools
-
-        if not cfg.get("vision", False):
-            raise ValueError("Set vision=true for an image-capable model")
-        tools += desktop_tools(dict(cfg["desktop"][profile], _stack=stack))
     external = await mcp_tools(cfg.get("mcp", {}), stack, warning)
     return tools, external
 
@@ -157,14 +134,14 @@ async def manage(args):
         warn("Manage plan usage in ChatGPT settings.")
     elif args.command == "models":
         from .commands import models
-        from .runtime import route_config
+        from .config import requested_provider, route_config
 
         cfg = route_config(args)
-        name = args.provider or cfg.get("provider") or cfg.get("default_provider")
+        name = requested_provider(args, cfg)
         if name not in (None, "chatgpt", "codex") and (args.provider or not cfg["standalone"]):
             from .provider_admin import list_models
 
-            print(dump(await list_models(cfg, "openai" if name == "responses" else name)))
+            print(dump(await list_models(cfg, name)))
             return 0
         if cfg["standalone"] or name == "codex":
             print(dump([dict(route=route, source=source) for route, source in models(cfg)]))
@@ -194,7 +171,27 @@ def verifier_for(cfg, external):
         raise ValueError("Search credentials required")
     from .release import Release
 
-    return Release(cfg["zone"], bool(cfg["profile"]))
+    return Release(cfg["zone"])
+
+
+async def open_session(cfg, stack, skills, model, events, approve, warning=warn):
+    """Both terminal frontends own one lifetime for tools, hooks and the model."""
+    from .hooks import install
+    from .project import Project
+
+    cfg["_project"] = Project(cfg)
+    await install(cfg, stack, warning)
+    tools, external = await build(cfg, stack, skills, warning)
+    return Session(
+        cfg,
+        model,
+        tools,
+        skills,
+        events,
+        approve,
+        external=external,
+        verifier=verifier_for(cfg, external),
+    )
 
 
 async def interact(session, args):
@@ -295,24 +292,14 @@ async def start(args):
         auth = Auth()
         cfg, status, prefs = configure(args, auth, warn)
         cfg["_desktop_noninteractive"] = args.json or not sys.stdin.isatty()
-        roots = cfg.get("skill_roots", ["~/.config/yoke/skills"])
-        skills = SkillStore([Path(p).expanduser() for p in roots], warn, cfg.get("_skill_filters"))
+        skills = SkillStore.from_config(cfg, warn)
         if args.command == "doctor":
-            from .ax import capabilities, request_access
             from .imports import desktop_mcp
             from .shell import shell_tool
 
-            computer = cfg.get("computer", {})
-            backend = computer.get("app") if computer.get("enabled") else None
-            if desktop_mcp(cfg):
-                backend = "computer-use MCP"
-                if args.request_ax:
-                    warn("请为外部电脑控制驱动单独授权。")
-            elif args.request_ax and computer.get("enabled"):
-                request_access()
-                warn(
-                    "请为运行 Yoke 的终端授权。macOS 27 请查看“隐私与安全性 → 设备控制和数据访问”。授权后在同一终端重跑 yoke doctor。"
-                )
+            backend = "computer-use MCP" if desktop_mcp(cfg) else None
+            if args.request_ax:
+                warn("请为 Cua Driver 授予设备控制和录屏权限，Yoke 不再申请终端 AX 权限。")
             print(
                 dump(
                     dict(
@@ -329,9 +316,7 @@ async def start(args):
                         search=cfg.get("web", {}).get("provider"),
                         computer=backend,
                         standalone=cfg["standalone"],
-                        macos=capabilities() if sys.platform == "darwin" else None,
                         shell="macOS Seatbelt" if shell_tool(cfg["workspace"]) else None,
-                        docker=bool(shutil.which("docker")),
                     )
                 )
             )
@@ -339,30 +324,17 @@ async def start(args):
         if args.command == "skills":
             print(dump(skills.index()))
             return 0
-        if args.skill and args.skill not in skills.index():
-            raise ValueError("Skill unavailable")
         async with AsyncExitStack() as stack:
-            if args.command != "tools":
-                model = await connect(stack, cfg, auth, status, prefs)
-                cfg["_run_session"] = True
-            tools, external = await build(cfg, stack, skills)
             if args.command == "tools":
+                tools, external = await build(cfg, stack, skills)
                 for t in [*tools, *external]:
                     print(t.name, t.source, t.effect)
                 if cfg.get("agents", {}).get("enabled", True):
                     print("parallel_agents builtin network")
                 print("clock_now builtin read")
                 return 0
-            session = Session(
-                cfg,
-                model,
-                tools,
-                skills,
-                Events(args.json),
-                approve,
-                external=external,
-                verifier=verifier_for(cfg, external),
-            )
+            model = await connect(stack, cfg, auth, status, prefs)
+            session = await open_session(cfg, stack, skills, model, Events(args.json), approve)
             code = await interact(session, args)
             if code is not None:
                 return code
@@ -410,9 +382,7 @@ Use an environment variable name only. The check makes two billable API requests
             "--standalone", action="store_true", help="Exclude Codex and subscription routes"
         )
         if name == "doctor":
-            sub.add_argument(
-                "--request-ax", action="store_true", help="Ask macOS for terminal Accessibility access"
-            )
+            sub.add_argument("--request-ax", action="store_true", help=argparse.SUPPRESS)
         if name == "chat":
             sub.add_argument("--plain", action="store_true", help="Use the line interface")
         if name in ("chat", "run"):
@@ -421,7 +391,7 @@ Use an environment variable name only. The check makes two billable API requests
             sub.add_argument("--sandbox", choices=("workspace", "read-only", "strict"))
         sub.add_argument("--model")
         sub.add_argument("--effort", help="Reasoning effort, default omits the parameter")
-        sub.add_argument("--desktop")
+        sub.add_argument("--desktop", help=argparse.SUPPRESS)
         sub.add_argument("--skill")
         sub.add_argument("--json", action="store_true")
         if name == "run":
@@ -430,7 +400,7 @@ Use an environment variable name only. The check makes two billable API requests
             sub.add_argument("action", choices=["list"])
     try:
         argv = sys.argv[1:] or ["chat"]
-        if argv[0] in ("--standalone", "--effort", "--provider", "--model"):
+        if argv[0] in ("--config", "--standalone", "--effort", "--provider", "--model"):
             argv = ["chat", *argv]
         return asyncio.run(start(parser.parse_args(argv)))
     except KeyboardInterrupt:

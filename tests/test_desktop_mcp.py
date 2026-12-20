@@ -34,9 +34,10 @@ def desktop(tmp_path, *options):
 
 def test_desktop_exclusive(tmp_path):
     assert not desktop(tmp_path).get("computer", {}).get("enabled")
-    with pytest.raises(ValueError, match="one desktop backend"):
+    with pytest.raises(ValueError, match="legacy"):
         desktop(tmp_path, "[computer]", "enabled=true")
-    assert desktop(tmp_path, "enabled=false", "[computer]", "enabled=true")["computer"]["enabled"]
+    cfg = desktop(tmp_path, "enabled=false", "[computer]", 'driver="cua"')
+    assert cfg["mcp"]["computer-use"] == {"enabled": False}
 
 
 async def test_desktop_approvals_and_result(tmp_path):
@@ -97,7 +98,7 @@ def scope(monkeypatch):
 def driver_tool(scope, name, result=None):
     from yoke.core import Tool
 
-    names = "pid window_id element_token session target delivery_mode screenshot_out_file text action"
+    names = "pid window_id element_token session target delivery_mode screenshot_out_file text action path key"
     schema = dict(type="object", required=[], properties={k: {} for k in names.split()})
     send = AsyncMock(return_value=result or {})
     tool = Tool(name, name, schema, "input", send, source="mcp:computer-use")
@@ -267,3 +268,68 @@ async def test_filter_titles_excludes_other_process_and_raw_text(scope):
     assert result["structuredContent"]["windows"] == rows[:1]
     assert "private" not in str(result)
     send.assert_awaited_once_with(pid=8)
+
+
+@pytest.mark.parametrize("fault", ["expired", "terminated", "restarted", "reassigned", "closed"])
+async def test_window_lost_after_observation(scope, monkeypatch, fault):
+    guard, app, quartz = scope
+    args = dict(pid=8, window_id=42)
+    observe, _ = driver_tool(
+        guard, "get_window_state", {"structuredContent": dict(**args, snapshot_id="frame")}
+    )
+    monkeypatch.setattr("yoke.desktop_mcp.monotonic", lambda: 100)
+    await observe.handler(**args)
+    action, send = driver_tool(guard, "type_text")
+    if fault == "expired":
+        monkeypatch.setattr("yoke.desktop_mcp.monotonic", lambda: 190)
+    elif fault == "terminated":
+        app.isTerminated.return_value = True
+    elif fault == "restarted":
+        app.launchDate.return_value = "later"
+    elif fault == "reassigned":
+        quartz.CGWindowListCopyWindowInfo.return_value[0]["kCGWindowOwnerPID"] = 9
+    else:
+        quartz.CGWindowListCopyWindowInfo.return_value = []
+    with pytest.raises(ToolError):
+        await action.handler(**args, element_token="frame:1", text="draft")
+    send.assert_not_awaited()
+
+
+@pytest.mark.parametrize("name", ["type_text", "press_key", "invoke_menu"])
+async def test_interrupted_action_cannot_reuse_frame(scope, name):
+    guard, _, quartz = scope
+    args = dict(pid=8, window_id=42)
+    observe, _ = driver_tool(
+        guard, "get_window_state", {"structuredContent": dict(**args, snapshot_id="frame")}
+    )
+    await observe.handler(**args)
+    action, send = driver_tool(guard, name)
+    send.side_effect = TimeoutError
+    if name == "invoke_menu":
+        quartz.CGWindowListCopyWindowInfo.return_value[0]["kCGWindowLayer"] = 0
+        args.update(path=["View", "Zoom"])
+    else:
+        args.update(
+            element_token="frame:1", **({"key": "Tab"} if name == "press_key" else {"text": "draft"})
+        )
+    with pytest.raises(TimeoutError):
+        await action.handler(**args)
+    with pytest.raises(ToolError, match="get_window_state"):
+        await action.handler(**args)
+    send.assert_awaited_once()
+
+
+async def test_ambiguous_window_blocks_process_menu(scope):
+    guard, _, quartz = scope
+    args = dict(pid=8, window_id=42)
+    observe, _ = driver_tool(
+        guard, "get_window_state", {"structuredContent": dict(**args, snapshot_id="frame")}
+    )
+    await observe.handler(**args)
+    menu, send = driver_tool(guard, "invoke_menu")
+    (first,) = quartz.CGWindowListCopyWindowInfo.return_value
+    first["kCGWindowLayer"] = 0
+    quartz.CGWindowListCopyWindowInfo.side_effect = [[first], [first, dict(first, kCGWindowNumber=99)]]
+    with pytest.raises(ToolError, match="untargeted"):
+        await menu.handler(**args, path=["View", "Zoom"])
+    send.assert_not_awaited()

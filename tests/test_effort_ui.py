@@ -23,15 +23,13 @@ async def test_mcp_disabled_config_differs_from_connection_failure_and_session_t
     assert rows["computer-use"] in notes[0]
 
 
-def test_computer_status_keeps_mcp_separate_from_native_permissions(monkeypatch):
+def test_computer_status_keeps_mcp_separate_from_native_permissions():
     visible = {"mcp__playwright__browser_navigate", "mcp__computer-use__list_apps"}
     status = commands.computer_status({}, visible)
     assert "Playwright MCP" in status and "computer-use MCP" in status
     assert "授权" not in status and "当前不可用" not in status
-    caps = dict(accessibility=False, screen_capture=True, post_event=False)
-    monkeypatch.setattr("yoke.ax.capabilities", lambda: caps)
-    status = commands.computer_status({"computer": {"enabled": True}}, visible)
-    assert "原生权限 · 设备控制 AX 未授权 · 屏幕录制 已授权 · 模拟输入 未授权" in status
+    status = commands.computer_status({"computer": {"driver": "cua"}}, set())
+    assert "当前不可用" in status and "授权" not in status
 
 
 def test_model_catalog_with_remote_names():

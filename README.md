@@ -1,8 +1,8 @@
 # Yoke
 
-一个 Python 3.12 的 CLI Harness 样板。核心只有一个约定，模型决定下一步，Yoke 按调用 ID 校验、执行并回填工具结果。先读 [Session.loop](yoke/core.py)，再沿 [Context.request](yoke/context.py) 和 [dispatch](yoke/tools.py) 看上下文、权限及异常收尾。实现取舍见[调研与设计](docs/03-blueprint.md)，可验证的行为见[用户故事和验收证据](docs/04-blueprint-stories.md)。
+[架构与阅读顺序](docs/architecture.md) · [使用指南](#快速使用) · [功能地图](docs/feature-map.md) · [验收指南](docs/testing.md)
 
-[独立工作流与使用说明](docs/14-native-workflows.md) · [macOS 电脑控制](docs/macos.md) · [真机验收与限制](docs/14-live.md)
+Yoke 是一个 Python 3.12 CLI Harness。运行 `python examples/minimal.py` 可以用离线样例跟踪一次模型决策、工具调用和结果回填。接入你自己的 API 后，直接运行 `yoke` 进入终端工作台。桌面控制统一使用 [Cua Driver](docs/macos.md)。
 
 ## 快速使用
 
@@ -114,7 +114,7 @@ yoke chat --config .venv/example.toml --workspace examples
 | 可控浏览器 | 按[隔离浏览器说明](docs/mcp.md#隔离浏览器)安装依赖，执行 `python examples/demo_config.py --browser > .venv/browser.toml`，再执行 `yoke chat --config .venv/browser.toml --workspace examples`。 |
 | Mac 桌面 | [受限应用控制和 TextEdit](docs/macos.md)，任务级授权与操作核验。 |
 
-### 默认使用 ChatGPT 套餐直连
+### 可选的 ChatGPT 套餐直连
 
 在 Mac 或 Linux 上首次使用时执行 `yoke login`，在本机浏览器里给 Yoke 授权。已有 Yoke 登录可跳过。运行模型和托管检索会消耗当前账号的套餐额度或积分，工作区里由工具读出的资料会送给模型。
 
@@ -183,7 +183,7 @@ yoke chat --provider openai --workspace examples
 
 旧参数 `--provider responses` 仍可使用。此模式独立按 API 计费。
 
-chat 用 /exit 退出。run 仅执行一轮。工作区默认是当前目录。内置 read_file 仅访问工作区内非链接普通文件，私有登录和会话目录受保护，write_file 仅允许在已存在的 out/ 内独占创建文件。Shell 的写入范围见上文。除上述 Shell 策略外，写入、联网、截图与桌面操作需逐次确认。无交互终端或 --json 遇到审批时停止，未开放永久自动批准。日志在 ~/.local/state/yoke/events.jsonl，含调用 ID、参数摘要、状态，不保留完整对话。退出码 0 表示完成，2 配置问题，3 权限阻塞，4 执行或核验失败，5 预算耗尽，130 取消。
+chat 用 /exit 退出。run 仅执行一轮。工作区默认是当前目录。内置 read_file 仅访问工作区内非链接普通文件，私有登录和会话目录受保护，write_file 仅允许在已存在的 out/ 内独占创建文件。Shell 的写入范围见上文。写入与联网按工具策略审批，桌面默认按任务联合授权，敏感动作另行确认。无交互终端或 --json 遇到审批时停止，未开放永久自动批准。日志在 ~/.local/state/yoke/events.jsonl，含调用 ID、参数摘要、状态，不保留完整对话。退出码 0 表示完成，2 配置问题，3 权限阻塞，4 执行或核验失败，5 预算耗尽，130 取消。
 
 ## 按需开启能力
 
@@ -208,16 +208,11 @@ required = true
 [web]
 fetch_hosts = ["www.python.org", "releases.example"]
 api_key_env = "BRAVE_SEARCH_API_KEY"
-
-[desktop.lab]
-app = "DraftPad"
-transport = "isolated-worker"
 ```
 
 - Skill 目录采用 `<name>/SKILL.md`。扫描 ~/.config/yoke/skills。默认交互入口还发现本机已启用的 Codex 技能。自动路径先给模型索引，显式 `--skill 名称` 在第一步前加载。参考[示例](examples/skills/release-check/SKILL.md)。
 - MCP 支持本地 stdio 和 Streamable HTTP。只读工具可自动调用，ask 列表中的工具逐次确认，未分类的工具拒绝执行。示例 inventory 是测试服务，返回演示版本号。
 - 上例的 [web] 未指定提供方，使用 Brave Search API 密钥。web_fetch 只接受搜索返回的结果 ID，目标必须使用 HTTPS、匹配许可域名并解析为公网地址。直接下载原文时拒绝代理重写的非公网地址和重定向。
-- `--desktop lab` 仅在具备图像能力的模型、Docker 与本地测试镜像同时可用时使用。通过 Tk 控件事件操作隔离的 DraftPad，支持可打印 ASCII。不会控制 Mac 的其他应用。写入结果不确定时，该会话仍可观察，禁止再次输入和写文件。应先核查实际结果，再按需开始新会话。默认导出新草稿到 ~/.local/state/yoke/drafts/。
 - 显式 `--skill release-check` 会开启[示例验收器](yoke/release.py)。输入必须符合演示协议，项目文件、inventory 返回及许可来源中的稳定版行缺一不可。仅接受 /<project>/stable 或 /downloads 路径，后一种必须以“项目名 stable”标题开头。多条候选按发布时间选择当天最新一条。页面行格式为 `1.4.4 2026-04-01T16:00:00Z`。该规则只适用于约定格式，普通网页调研勿指定这个示例 Skill。示例域名仅用于注入测试数据。
 
 ## 验证
@@ -227,7 +222,7 @@ python -m pytest -q
 python -m pytest -q tests/test_story.py
 ```
 
-默认回归不需要模型密钥、Docker 或本地推理服务。桌面主路径使用 Cua Driver，见[窗口核验](docs/19-qa.md)和[滚动与拖选](docs/19-gestures.md)。离线测试仍覆盖桌面动作、权限和错误处理。
+[分层测试与回归命令](docs/testing.md)覆盖本地测试、系统集成与可选真实任务。默认回归不需要模型密钥、Docker 或本地推理服务。桌面主路径使用 Cua Driver，见[窗口核验](docs/19-qa.md)和[滚动与拖选](docs/19-gestures.md)。离线测试仍覆盖桌面动作、权限和错误处理。
 
 七项外部服务测试默认不选中。仅在需要验证对应服务并确认费用后开启。以下两项分别需要 Responses 模型配置和 Brave 搜索凭据。
 

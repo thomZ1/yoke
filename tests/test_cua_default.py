@@ -73,11 +73,10 @@ def test_absent_driver_does_not_borrow_permissions(configured, monkeypatch):
 def test_preserve_disabled_explicit_and_other_platforms(configured, monkeypatch):
     for text in ("[computer]\nenabled=false", "[mcp_servers.computer-use]\nenabled=false"):
         assert not imports.desktop_mcp(configured(text)[0])
-    legacy, warnings = configured("[computer]\nenabled=true\nnative=true")
-    assert not legacy["computer"]["enabled"] and not imports.desktop_mcp(legacy) and warnings
     cfg, _ = configured('[mcp_servers.computer-use]\ncommand="/opt/custom"')
     assert cfg["mcp"]["computer-use"]["command"] == "/opt/custom"
-    assert not imports.desktop_mcp(configured(desktop="lab")[0])
+    with pytest.raises(ValueError, match="--desktop"):
+        configured(desktop="lab")
     monkeypatch.setattr(sys, "platform", "linux")
     assert not imports.desktop_mcp(configured()[0])
 
@@ -90,7 +89,48 @@ def test_isolated_home(configured, monkeypatch):
 def test_dynamic_driver_and_window_scope(configured):
     cfg, _ = configured('[computer]\ndriver="cua"\nenabled=true\nwindows={"org.example.App"=42}')
     assert imports.dynamic_desktop(cfg)
-    assert not cfg["computer"].get("enabled")
+    assert cfg["computer"]["enabled"]
     assert cfg["mcp"]["computer-use"]["windows"] == {"org.example.App": 42}
     with pytest.raises(ValueError, match="positive"):
         configured('[computer]\ndriver="cua"\nwindows={"org.example.App"=false}')
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        'app="TextEdit"',
+        "enabled=true",
+        "native=true",
+        "local_apps=true",
+        'driver="ax"',
+        'driver="cua"\nlocal_apps=true',
+        'enabled="false"',
+        'allowed_apps=["org.example.Pad"]',
+    ],
+)
+def test_legacy_access_never_converts_to_dynamic_grant(configured, options):
+    with pytest.raises(ValueError, match='driver="cua"'):
+        configured("[computer]\n" + options)
+
+
+def test_legacy_profile_requires_migration_even_when_dormant(configured):
+    with pytest.raises(ValueError, match="--desktop"):
+        configured('[desktop.lab]\napp="DraftPad"')
+
+
+@pytest.mark.parametrize("change", ["symlink", "non_executable"])
+def test_untrusted_driver_path_unavailable(configured, monkeypatch, change):
+    driver = imports._DRIVER
+    if change == "symlink":
+        link = driver.with_name("link")
+        link.symlink_to(driver)
+        monkeypatch.setattr(imports, "_DRIVER", link)
+    else:
+        driver.chmod(0o600)
+    assert not imports.desktop_mcp(configured()[0])
+
+
+def test_explicit_file_needs_driver_choice(configured, tmp_path):
+    config = tmp_path / ".config/yoke/config.toml"
+    assert not imports.desktop_mcp(configured(config=config)[0])
+    assert imports.dynamic_desktop(configured('[computer]\ndriver="cua"', config=config)[0])

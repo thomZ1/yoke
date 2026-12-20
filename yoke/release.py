@@ -5,7 +5,7 @@ import re
 from datetime import datetime
 from urllib.parse import urlsplit
 
-from .core import ToolError
+from .tools import ToolError
 
 ROW = re.compile(
     r"v?(\d+\.\d+\.\d+)[ \t]+(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))"
@@ -13,33 +13,25 @@ ROW = re.compile(
 
 
 class Release:
-    def __init__(self, zone, desktop=False):
-        self.zone, self.desktop = zone, desktop
+    def __init__(self, zone):
+        self.zone = zone
 
     def reset(self, day):
         self.day = day
-        self.current = self.project = self.registered = None
-        self.line = self.saved = self.confirmed = self.latest = None
+        self.project = self.registered = None
+        self.line = self.latest = None
         self.results = {}
 
     def before(self, name, args):
-        if name.startswith("mcp__") and name != "mcp__inventory__get_version":
-            raise ToolError("denied", "Only inventory lookups are allowed in the release workflow")
-        if name.startswith("computer_"):
-            raise ToolError("denied", "Only DraftPad is supported in the release workflow")
-        if name in ("write_file", "shell", "shell_network", "pip_install") or name.startswith(
-            "process_"
-        ):
-            raise ToolError("denied", "No file writes in release workflow")
-        if name.startswith("desktop_") and name != "desktop_observe":
-            if not self.line:
-                raise ToolError(
-                    "verification_required", "Need verified stable release before input", True
-                )
-            if name == "desktop_type" and args["text"] != self.line:
-                raise ToolError("denied", "Unexpected draft contents")
-            if args.get("target") == "save" and self.current != self.line:
-                raise ToolError("denied", "Check draft before saving")
+        if name not in {
+            "clock_now",
+            "load_skill",
+            "read_file",
+            "mcp__inventory__get_version",
+            "web_search",
+            "web_fetch",
+        }:
+            raise ToolError("denied", "Release checks only allow read-only evidence collection")
 
     def page(self, rid, data):
         url = self.results.get(rid)
@@ -79,23 +71,9 @@ class Release:
             self.results.update((r["id"], r["url"]) for r in data["results"])
         elif name == "web_fetch" and self.registered:
             self.page(args["result_id"], data)
-        elif name.startswith("desktop_"):
-            self.current = data["text"]
-            if args.get("target") == "save":
-                self.saved = self.current if data["saved"] else None
-            if (
-                name == "desktop_observe"
-                and data["reopened"]
-                and data["saved"]
-                and data["save_count"] == 1
-            ):
-                self.confirmed = self.current
 
     def failure(self):
-        return "未核实当天稳定版，未填写草稿" if not self.line else "草稿状态未确认，请核对"
+        return "未核实当天稳定版"
 
     def finish(self):
-        if self.line and not self.desktop:
-            return self.line
-        if self.line and self.saved == self.confirmed == self.line:
-            return self.line + "（已保存草稿，未发布）"
+        return self.line

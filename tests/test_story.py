@@ -10,11 +10,11 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
+from draft_fixture import DraftRelease, FakeDesktop, desktop_tools
+
 from yoke.core import Session, dump
-from yoke.desktop import FakeDesktop, desktop_tools
 from yoke.local import SkillStore, local_tools
 from yoke.mcp_bridge import mcp_tools
-from yoke.release import Release
 from yoke.web import web_tools
 
 EXAMPLES = Path(__file__).resolve().parents[1] / 'examples'
@@ -127,7 +127,7 @@ class Story(unittest.IsolatedAsyncioTestCase):
             catalog = await mcp_tools(dict(inventory=config), stack, self.fail)
             session = Session(dict(workspace=root, zone=ZONE, skill='release-check'), model, tools, skills,
                               lambda e, **data: events.append(dict(type=e,**data)), approve, external=catalog,
-                              verifier=Release(ZONE,desktop=True), now=lambda:midnight+timedelta(minutes=5))
+                              verifier=DraftRelease(ZONE), now=lambda:midnight+timedelta(minutes=5))
             code, answer = await session.turn(TASK)
         self.assertEqual(json.loads(rpc.read_text()), ['get_version',dict(project=project)])
         self.assertIn('YYYY-MM-DD | <project>',dump(model.requests[0]))

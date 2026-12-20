@@ -1,5 +1,4 @@
 """M0 acceptance. CLI tests run the real entry point with an in-process provider stub."""
-import asyncio
 import hashlib
 import json
 import os
@@ -348,7 +347,7 @@ class Acceptance(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(any(e.get('name')=='read_file' and e['type']=='tool.start' for e in self.events))
 
     async def test_h25_h26_input_policy(self):
-        from yoke.desktop import FakeDesktop, desktop_tools
+        from draft_fixture import FakeDesktop, desktop_tools
         for mode in ('deny','publish','batch'):
             driver = FakeDesktop()
             frame = (await driver.exchange(dict(action='observe')))['frame_id']

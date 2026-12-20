@@ -69,3 +69,15 @@ def test_controls_cannot_clear_screen_or_reorder_text():
     view = plain(render(state, 80, 20)) + plain(footer(state, 80))
     assert "project" in view
     assert not any(code in view for code in ("\x1b", "\x07", "\r", "\u202e", "fake"))
+
+
+@pytest.mark.parametrize("leaf", ["project", "测试工程", "文" * 80])
+def test_approval_wrap_keeps_path_and_directory_name(leaf):
+    from yoke.view import wrap
+
+    path = "/private/" + "t" * 20 + "/" + leaf
+    lines = list(wrap(path, 34, paths=True))
+    assert "".join(lines) == path
+    assert all(get_cwidth(line) <= 34 for line in lines)
+    if get_cwidth(leaf) <= 17:
+        assert any(leaf in line for line in lines)

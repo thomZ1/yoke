@@ -230,13 +230,6 @@ async def dispatch(session, call, table, skip):
                 raise Stop(3, f"denied · {error}")
             if started and name in ("shell", "web_fetch", "web_search") and tool.source == "builtin":
                 raise Stop(3, f"{code} · {error}")
-            if (
-                name.startswith("computer_")
-                and tool
-                and tool.source == "builtin"
-                and str(error) != "Permission required or refused"
-            ):
-                raise Stop(3, f"denied · {error} · yoke doctor")
             raise Stop(3, code)
         if uncertain and review:
             return False

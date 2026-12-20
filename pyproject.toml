@@ -12,13 +12,17 @@ dependencies = ["tomlkit>=0.13,<1", "prompt-toolkit>=3.0.48,<4", "PyJWT[crypto]>
 yoke = "yoke.cli:main"
 
 [project.optional-dependencies]
-macos = ["pyobjc-framework-ApplicationServices>=11; sys_platform == 'darwin'", "pyobjc-framework-Quartz>=11; sys_platform == 'darwin'", "pillow>=10"]
+macos = ["pyobjc-framework-Quartz>=11; sys_platform == 'darwin'", "pillow>=10"]
 test = ["pyte>=0.8,<1", "pytest>=8", "pytest-asyncio>=1", "pillow>=10"]
 
 [tool.setuptools]
 packages = ["yoke"]
 
 [tool.pytest.ini_options]
+markers = [
+    "integration: multi-component and system test suites",
+    "live: external model or search service, may incur charges",
+]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
