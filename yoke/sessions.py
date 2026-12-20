@@ -23,6 +23,7 @@ class Snapshot:
         ]
         self.binding = hashlib.sha256(json.dumps(binding).encode()).hexdigest()
         self.archive = []
+        self.origins = {}
         self.revision = None
 
     def _check(self):
@@ -50,6 +51,7 @@ class Snapshot:
         session.history[1:] = state["history"]
         session.ids = set(state["ids"])
         session.unresolved = set(state["unresolved"])
+        self.origins = state.get("origins", {})
         session.task = state.get("task")
         self.archive = state["archive"]
         self.revision = revision
@@ -71,7 +73,11 @@ class Snapshot:
                     output=json.dumps(dict(ok=False, error=error)),
                 )
             )
+        origin = getattr(session.emit, "session", None)
+        if isinstance(origin, str):
+            self.origins = {cid: self.origins.get(cid, origin) for cid in unresolved}
         state = dict(
+            origins=self.origins,
             task=session.task,
             binding=self.binding,
             history=history,

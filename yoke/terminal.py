@@ -125,6 +125,8 @@ class Terminal:
         if kind == "model.request":
             self.state["step"] = row["step"]
             self.progress("正在请求模型 · " + self.state["model"])
+        elif kind == "model.retry":
+            self.note(f"请求失败 {row['reason']} · 第 {row['attempt']} 次尝试 · {row['model']}")
         elif kind == "model.response":
             self.progress("正在处理模型响应")
         elif kind in ("agent.start", "agent.end"):

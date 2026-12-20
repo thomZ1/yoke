@@ -29,6 +29,8 @@ class Session:
     ):
         self.cfg, self.model, self.skills = config, model, skills
         self.emit, self.approve, self.external = emit, approve, external
+        if not config.get("_child") and "audit" in getattr(model, "__dict__", {}):
+            model.audit = emit
         self.now = now or (lambda: datetime.now(config["zone"]))
         self.tick, self.verifier = monotonic, verifier
         self.tools = [*tools, Tool("clock_now", "Current local time", schema(), "read", self.clock)]

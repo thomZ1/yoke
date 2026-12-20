@@ -145,11 +145,14 @@ async def _stream(client, endpoint, payload, progress):
         return dict(status="completed", output=await completed(response, progress))
 
 
-def compatible(client, url, model, protocol, deepseek=False, *, effort=None, stream=False):
+def compatible(client, url, model, protocol, deepseek=False, *, effort=None, stream=False, options=None):
     """Translate at the network boundary. Only explicit hosted searches request extra fields."""
     chat = protocol == "chat_completions"
     if type(stream) is not bool or (chat and stream):
         raise ValueError("stream=true requires Responses protocol")
+    from .retry import infer, recovery
+
+    models = recovery(model, options or {})
     endpoint = url + ("/chat/completions" if chat else "/responses")
 
     async def request(history, specs, include=None):
@@ -175,9 +178,14 @@ def compatible(client, url, model, protocol, deepseek=False, *, effort=None, str
                 payload["stream"] = True
                 data = await _stream(client, endpoint, payload, request.progress)
             else:
-                response = await client.post(endpoint, json=payload)
-                _check_status(response)
-                data = response.json()
+
+                async def send(chosen):
+                    response = await client.post(endpoint, json=dict(payload, model=chosen))
+                    _check_status(response)
+                    return response.json()
+
+                # Hosted tools may have side effects. Never replay them.
+                data = await infer(send, models if include is None else [model], request.audit)
         except httpx.ConnectError:
             if urlsplit(url).hostname in ("localhost", "127.0.0.1", "::1"):
                 raise Stop(4, "未连上本地模型服务，请检查服务是否运行及 base_url 端口。") from None
@@ -188,6 +196,7 @@ def compatible(client, url, model, protocol, deepseek=False, *, effort=None, str
 
     request.effort = effort
     request.progress = None
+    request.audit = lambda *a, **kw: None
     return request
 
 
@@ -205,6 +214,10 @@ async def api_model(stack, cfg):
     url, env, key = connection(name, options)
     stream = options.get("stream", False)
     cfg["route_id"] = [protocol, url, env]
+    if (stream or name == "openai" and protocol == "responses") and (
+        options.get("retries") or options.get("fallback_model")
+    ):
+        raise ValueError("retries/fallback_model require a non-streaming compatible provider")
     if name == "openai" and protocol == "responses" and not stream:
         from openai import AsyncOpenAI
 
@@ -224,4 +237,6 @@ async def api_model(stack, cfg):
             follow_redirects=False,
         )
     )
-    return compatible(client, url, model, protocol, name == "deepseek", effort=effort, stream=stream)
+    return compatible(
+        client, url, model, protocol, name == "deepseek", effort=effort, stream=stream, options=options
+    )

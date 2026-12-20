@@ -74,7 +74,8 @@ def command(session, args):
     text = " ".join(rest)
     if cmd == "verify" and text in session.unresolved:
         session.unresolved.remove(text)
-        session.emit("task.verified", call_id=text)
+        origin = session.memory.snapshot.origins.get(text)
+        session.emit("task.verified", call_id=text, origin=origin)
     elif session.unresolved:
         raise ValueError(describe(session))
     elif cmd == "start" and not session.task:
