@@ -217,32 +217,6 @@ def test_no_desktop_or_writes(lab, options):
         assert not (lab.work / "never").exists()
 
 
-def test_computer_rejection_stops_before_host(lab):
-    lab.cfg.write_text(
-        lab.cfg.read_text()
-        + """[computer]
-enabled=true
-native=true
-apps=["Calculator"]
-"""
-    )
-    lab.scripts.update(deny=invoke("computer_apps"), forbidden=invoke("computer_launch", app="OtherApp"))
-    with lab.launch() as t:
-        turn(t, "catalog")
-        tools = {t["name"] for t in lab.calls[-1]["tools"]}
-        assert {
-            "computer_apps",
-            "computer_windows",
-            "computer_launch",
-            "computer_window_observe",
-            "computer_window_act",
-        } <= tools
-        for prompt, reply in [("deny", "n"), ("forbidden", None)]:
-            events = turn(t, prompt, reply)
-            assert not any(e["type"] == "tool.start" for e in events)
-            assert events[-1]["code"] == 3
-
-
 def test_project_rules_memory_fork_and_compaction(lab, tmp_path):
     store = tmp_path / ".local/state/yoke/sessions"
     memory = "note-" + secrets.token_hex(8)
@@ -473,69 +447,3 @@ def test_disabled_hook_and_workspace_config(lab, tmp_path):
         "after_tool",
         "session_end",
     ]
-
-
-def test_grant_is_scoped_and_revocable(lab, tmp_path):
-    """Only the OS transport is fake. Exercise PTY, authorization and replay handling."""
-    runner = tmp_path / "virtual_mac.py"
-    runner.write_text("""import json, runpy
-from pathlib import Path
-from yoke import mac_native
-
-def rpc(request):
-    with Path(__file__).with_suffix(".log").open("a") as f:
-        print(json.dumps(request), file=f)
-    if request["op"] == "windows":
-        return dict(pid=43, windows=[dict(window_id=7),dict(window_id=8)])
-    if request["op"] == "observe":
-        return dict(pid=43,window_id=request["window_id"],controls=[],stamp="fake")
-    if request["op"] == "act":
-        return dict(submitted=True)
-    raise AssertionError(request["op"])
-
-mac_native.rpc=rpc
-runpy.run_module("yoke",run_name="__main__")
-""")
-    lab.cfg.write_text(
-        lab.cfg.read_text() + '[computer]\nenabled=true\nnative=true\napps=["Calculator"]\n'
-    )
-
-    def observe(window_id=7, visual=False):
-        return invoke("computer_window_observe", app="Calculator", window_id=window_id, visual=visual)
-
-    lab.scripts.update(
-        first=observe(),
-        again=observe(),
-        visual=observe(visual=True),
-        other=observe(8),
-        revoked=observe(),
-    )
-    with lab.launch(entry=[str(runner)]) as t:
-        assert turn(t, "first", "a")[-1]["code"] == 0
-        assert turn(t, "again")[-1]["code"] == 0
-        frame = json.loads(lab.calls[-1]["input"][-1]["output"])["frame_id"]
-
-        def focus():
-            return invoke(
-                "computer_window_act",
-                frame_id=frame,
-                action="focus",
-                ref=0,
-                text="",
-                x=0,
-                y=0,
-                end_x=0,
-                end_y=0,
-            )
-
-        lab.scripts.update(focus=focus(), replay=focus())
-        assert turn(t, "focus", "y")[-1]["code"] == 0
-        events = turn(t, "replay")
-        assert any(r.get("status") == "stale_frame" for r in events)
-        assert turn(t, "visual", "n")[-1]["code"] == 3
-        assert turn(t, "other", "n")[-1]["code"] == 3
-        t.send("/computer revoke\r")
-        t.see("已撤销")
-        assert turn(t, "revoked", "n")[-1]["code"] == 3
-    log = rows(runner.with_suffix(".log"))
-    assert [r["op"] for r in log if r["op"] != "windows"] == ["observe", "observe", "act"]

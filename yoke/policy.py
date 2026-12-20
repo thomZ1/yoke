@@ -45,7 +45,7 @@ class Policy:
         settings = session.cfg.get("terminal", {})
         if not isinstance(settings, dict):
             raise ValueError("Expected [terminal] configuration")
-        self.grants = session.cfg.get("_grants", set())
+        self.grants = set()
         self.approval = session.cfg.get("shell", {}).get("approval", "on-request")
         if self.approval not in ("always", "on-request", "auto"):
             raise ValueError("shell.approval must be always, on-request or auto")
@@ -77,13 +77,8 @@ class Policy:
     def toggle_plugin(self, name):
         if name not in self.plugins():
             raise ValueError("Unknown plugin")
-        if name == "computer":
-            self.revoke_observations()
         self.disabled_plugins.symmetric_difference_update({name})
         return name not in self.disabled_plugins
-
-    def revoke_observations(self):
-        self.grants.difference_update([key for key in self.grants if isinstance(key, tuple)])
 
     def toggle_server(self, name):
         if name not in self.servers():
@@ -122,11 +117,8 @@ class Policy:
         return tool.effect in ("read", "input", "write", "network", "screen")
 
     def grant_key(self, tool, args, target):
-        if tool.source == "builtin":
-            if tool.name == "computer_window_observe" and isinstance(target, str) and target:
-                return ("observe", target)
-            if tool.name == "shell" and self.approval != "always":
-                return args["command"]
+        if tool.source == "builtin" and tool.name == "shell" and self.approval != "always":
+            return args["command"]
 
     def needs_approval(self, tool, args):
         if tool.source == "builtin":

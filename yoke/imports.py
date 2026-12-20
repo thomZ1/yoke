@@ -132,13 +132,53 @@ def desktop_mcp(cfg):
     return isinstance(server, dict) and server.get("enabled", True) is True
 
 
+_DRIVER = Path("/Applications/CuaDriver.app/Contents/MacOS/cua-driver")
+
+
+def default_desktop(cfg, warn):
+    """Only use a fixed system install. Explicit settings always take priority."""
+    computer = cfg.get("computer", {})
+    if computer.get("native"):
+        if computer.get("enabled"):
+            warn("旧版 native 控制已停用。请按 examples/cua.toml 迁移，核对应用白名单。")
+        computer["enabled"] = False
+    if (
+        sys.platform != "darwin"
+        or cfg.get("profile")
+        or "computer" in cfg
+        or "computer-use" in cfg.get("mcp", {})
+    ):
+        return
+    import pwd
+    from importlib.util import find_spec
+
+    # An isolated HOME must not silently connect to the host desktop.
+    if Path.home().resolve() != Path(pwd.getpwuid(os.getuid()).pw_dir).resolve():
+        return
+    if not _DRIVER.is_file() or _DRIVER.resolve() != _DRIVER or not os.access(_DRIVER, os.X_OK):
+        return
+    if not all(find_spec(m) for m in ("Quartz", "AppKit")):
+        warn("Cua Driver 需要安装 Yoke 的 macos 可选依赖。")
+        return
+    cfg.setdefault("mcp", {})["computer-use"] = dict(
+        command=str(_DRIVER),
+        args=["mcp", "--legacy-mcp"],
+        tools=[
+            "list_windows",
+            "get_window_state",
+            "click",
+            "set_value",
+            "type_text",
+            "press_key",
+            "hotkey",
+        ],
+        _apps={"com.apple.TextEdit", "com.apple.finder"},
+        startup_seconds=30,
+    )
+
+
 def local_devices(cfg, *, browser=False):
     """Native tools work without any host plugin, login or private browser channel."""
-    if sys.platform == "darwin" and "computer" not in cfg and not desktop_mcp(cfg):
-        from importlib.util import find_spec
-
-        if all(find_spec(m) for m in ("Quartz", "AppKit", "PIL")):
-            cfg["computer"] = dict(enabled=True, app="TextEdit", local_apps=True)
     if not cfg.get("browser", {}).get("enabled", browser) or "browser" in cfg.get("mcp", {}):
         return
     # Only use an adapter installed into Yoke's own environment, never a project npm binary.

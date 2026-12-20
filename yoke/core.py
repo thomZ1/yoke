@@ -6,7 +6,7 @@ from datetime import datetime
 
 from .context import Context
 from .policy import Policy
-from .tools import Stop, Tool, ToolError, close_call, dispatch, dump, output, schema
+from .tools import Stop, Tool, ToolError, close_call, dispatch, dump, is_observation, output, schema
 
 __all__ = ["Session", "Stop", "Tool", "ToolError", "dump", "output", "schema"]
 
@@ -40,6 +40,7 @@ class Session:
         self.history = [self.instructions()]
         self.ids = set()
         self.unresolved = set()
+        self.review = None
         self.memory = Context(self)
 
     def instructions(self):
@@ -70,14 +71,16 @@ class Session:
             rules += (
                 "For desktop tasks use only mcp__computer-use__ tools. Scope observations to the requested "
                 "app and window, never the entire desktop. Prefer background input to verified targets. "
-                "Observe before acting and verify afterward. On focus changes refresh the target. "
+                "Observe before every action and verify afterward. On focus changes refresh the target. "
+                "Use list_windows with title_contains for known titles. For window shortcuts use "
+                "delivery_mode=foreground with window_id and no element_token. To open an item prefer "
+                "click action=open on its element_token. Use set_value for whole fields. "
                 "Stop on denial or ambiguous targets and never repeat uncertain writes. "
-            )
-        if "computer_window_observe" in available:
-            rules += (
-                "Use only computer_* tools for desktop tasks. Inspect windows first. Prefer visual=false for AX controls and keyboard. "
-                "Act on fresh frames and verify changes. On stale windows re-list and re-observe. "
-                "Never work around denials. Never repeat a write with uncertain outcome. "
+                'When expect is supported, set expect={"closed":true} before closing and then list_windows. '
+                'For opening use expect={"app":bundle_id,"title":exact_window_title}, then list_windows '
+                "and inspect the new window with get_window_state. For exact field values observe with "
+                'tree_format=both before and after expect={"value":exact_text}. Never equate a receipt '
+                "with success. On unknown_effect use only fresh observations and report any uncertainty. "
             )
         if "shell" in available:
             rules += (
@@ -125,7 +128,7 @@ class Session:
         try:
             async with asyncio.timeout(self.cfg.get("turn_seconds", 1800)):
                 answer = await self.loop(text)
-            code = 0
+            code = 4 if self.review else 0
         except Stop as stop:
             code, answer = stop.code, stop.reason
         except TimeoutError:
@@ -139,6 +142,7 @@ class Session:
         if self.uncertain:
             self.unresolved.update(self.uncertain)
             answer += " — unresolved action, check before retry"
+            self.review = None
         self.emit(
             "turn.end",
             code=code,
@@ -170,6 +174,8 @@ class Session:
                 last, clock = self.tick(), current
 
             table = await self.catalog()
+            if self.review:
+                table = {name: t for name, t in table.items() if is_observation(t)}
             self.emit("model.request", step=step)
             items = await self.memory.request([tool.spec() for tool in table.values()])
             self.emit("model.response", step=step)

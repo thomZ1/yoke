@@ -56,7 +56,8 @@ class Events:
                     if row.get("effect") in ("input", "write") and row["type"] == "tool.start":
                         pending.add(key)
                     elif row["type"] == "tool.reviewed" or (
-                        row["type"] == "tool.end" and row["status"] != "unknown_effect"
+                        row["type"] == "tool.end"
+                        and row["status"] not in ("unknown_effect", "awaiting_review")
                     ):
                         pending.discard(key)
         if pending:
@@ -79,7 +80,7 @@ class Events:
         fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "a") as log:
             print(dump({k: v for k, v in row.items() if k != "answer"}), file=log, flush=True)
-            if event in ("tool.start", "tool.end"):
+            if event in ("tool.start", "tool.end", "tool.reviewed"):
                 os.fsync(log.fileno())
         if self.observer:
             self.observer(row)
@@ -127,26 +128,16 @@ async def build(cfg, stack, skills, warning=warn):
         tools.extend(web_tools(cfg["web"]))
     profile = cfg.get("profile")
     if cfg.get("computer", {}).get("enabled") and not profile:
-        if cfg["computer"].get("native"):
-            from .mac_documents import document_tools
-            from .mac_native import native_tools
+        from .macos import app_tools, ax_tools, computer_tools
 
-            tools.extend(document_tools(cfg))
-            cfg["_grants"] = set()
-            tools.extend(native_tools(cfg["computer"], cfg.get("vision", False), cfg["_grants"]))
-        else:
-            from .macos import app_tools, ax_tools, computer_tools
-
-            if cfg["computer"].get("local_apps", cfg.get("standalone", False)):
-                tools.extend(app_tools())
-                tools.extend(ax_tools())
-            if cfg["provider"] != "codex" and cfg.get("vision", False):
-                tools.extend(computer_tools(cfg["computer"]))
+        if cfg["computer"].get("local_apps", cfg.get("standalone", False)):
+            tools.extend(app_tools())
+            tools.extend(ax_tools())
+        if cfg["provider"] != "codex" and cfg.get("vision", False):
+            tools.extend(computer_tools(cfg["computer"]))
     if profile:
         if profile not in cfg.get("desktop", {}):
-            raise ValueError(
-                f"Unknown desktop profile {profile!r}. For macOS use [computer] native=true."
-            )
+            raise ValueError(f"Unknown desktop profile {profile!r}. For macOS omit --desktop.")
         from .desktop import desktop_tools
 
         if not cfg.get("vision", False):
@@ -302,21 +293,12 @@ async def start(args):
             from .shell import shell_tool
 
             computer = cfg.get("computer", {})
-            native = computer.get("enabled") and computer.get("native")
-            backend = "YokeControl2" if native else computer.get("app")
+            backend = computer.get("app") if computer.get("enabled") else None
             if desktop_mcp(cfg):
                 backend = "computer-use MCP"
                 if args.request_ax:
                     warn("请为外部电脑控制驱动单独授权。")
-            helper = None
-            if native:
-                from .mac_native import rpc
-                from .mac_native import status as helper_status
-
-                if args.request_ax:
-                    rpc({"op": "request-ax"})
-                helper = helper_status()
-            elif args.request_ax and not desktop_mcp(cfg):
+            elif args.request_ax and computer.get("enabled"):
                 request_access()
                 warn(
                     "请为运行 Yoke 的终端授权。macOS 27 请查看“隐私与安全性 → 设备控制和数据访问”。授权后在同一终端重跑 yoke doctor。"
@@ -336,7 +318,6 @@ async def start(args):
                         ],
                         search=cfg.get("web", {}).get("provider"),
                         computer=backend,
-                        helper=helper,
                         standalone=cfg["standalone"],
                         macos=capabilities() if sys.platform == "darwin" else None,
                         shell="macOS Seatbelt" if shell_tool(cfg["workspace"]) else None,

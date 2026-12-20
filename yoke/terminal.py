@@ -137,6 +137,11 @@ class Terminal:
             self.progress("正在执行 · " + row["name"])
             if self.state["detail"]:
                 self.note(f"{row['name']}  ·  {row['source']}", "tool")
+        elif kind == "tool.reviewed":
+            self.note("窗口观察已核实预期结果", "ok")
+        elif kind == "tool.end" and row["status"] == "awaiting_review":
+            self.note(f"{row['name']}  ·  已发送，等待观察核实")
+            self.progress("等待窗口核验")
         elif kind == "tool.end":
             ok = row["status"] == "ok"
             suffix = f"完成 {row['duration']:.2f}s" if ok else row["status"]
@@ -173,7 +178,7 @@ class Terminal:
                 info += "\n目标  " + dump(target)
             info += "\n参数  " + dump(args)
         key = self.session.policy.grant_key(tool, args, target)
-        reusable = "observe" if isinstance(key, tuple) else bool(key)
+        reusable = bool(key)
         self.state.update(approval=info, scroll=0, reusable=reusable)
         self.progress("等待批准")
         try:

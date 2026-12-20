@@ -3,7 +3,7 @@
 from .tools import ToolError
 
 # Only known window-local parameters. No alternate targets, sessions, output paths
-# or foreground delivery. Unknown driver additions stay hidden until reviewed.
+# or implicit foreground delivery. Unknown driver additions stay hidden until reviewed.
 _FIELDS = {
     "list_windows": "on_screen_only",
     "get_window_state": (
@@ -88,16 +88,23 @@ class WindowScope:
         if name == "click" and "action" in fields:
             fields["action"] = {"type": "string", "enum": ["press", "open", "confirm"]}
         number = {"type": "integer", "minimum": 1, "maximum": 2147483647}
+        if name in ("hotkey", "press_key") and "delivery_mode" in properties:
+            fields["delivery_mode"] = {
+                "type": "string",
+                "enum": ["background", "foreground"],
+                "description": "For window commands use foreground with window_id and NO element_token. Temporarily raises that window. Background only for focused controls.",
+            }
         if listing:
+            fields["title_contains"] = {"type": "string", "minLength": 1, "maxLength": 256}
             fields["pid"] = {"anyOf": [number, {"type": "string", "enum": sorted(self.apps)}]}
-            tool.description = "List windows by PID or exact allowed bundle ID of one running app."
+            tool.description = "List windows by PID or exact allowed bundle ID of one running app. Use title_contains for a known title."
         else:
             fields.update(pid=number, window_id=number)
             tool.description = (
                 f"{name} in the specified window. Always supply pid and window_id. "
                 "Call get_window_state before EACH action. Use fresh element_token values "
-                "from that result. For multi-window apps use element_token for hotkey and "
-                "press_key. Untargeted keys and menu invocation require a single window."
+                "from that result. For window shortcuts use delivery_mode=foreground without "
+                "element_token. Never try to focus a window root as a control."
             )
         required.extend(k for k in tool.schema.get("required", []) if k not in required)
         tool.schema = dict(
@@ -106,6 +113,11 @@ class WindowScope:
 
         def prepare(pid, window_id=None, element_token=None, **args):
             target = _target(self.apps, pid, window_id)
+            foreground = args.get("delivery_mode") == "foreground"
+            if foreground:
+                if element_token or name not in ("hotkey", "press_key"):
+                    raise ToolError("invalid_args", "Foreground keys need only a window, not a control")
+
             if action:
                 if (
                     not self.snapshot
@@ -118,9 +130,9 @@ class WindowScope:
                 if name in ("set_value", "type_text") and not element_token:
                     raise ToolError("denied", "Text input needs an observed element_token")
                 if name in ("hotkey", "press_key", "invoke_menu") and not element_token:
-                    if not _only_window(pid, window_id):
+                    if not foreground and not _only_window(pid, window_id):
                         raise ToolError("denied", "Cannot safely send an untargeted key or menu action")
-            return target
+            return dict(target, focus="临时切到前台发送按键") if foreground else target
 
         send = tool.handler
 
@@ -133,7 +145,18 @@ class WindowScope:
             if not listing:
                 # A send may have taken effect even when delivery fails or times out.
                 self.snapshot = None
+            title = args.pop("title_contains", None)
             result = await send(**args)
+            if listing and title:
+                # Discard unfiltered text, even if the server also supplied structured data.
+                rows = (result.get("structuredContent") or {}).get("windows", [])
+                matches = [
+                    row
+                    for row in rows
+                    if row.get("pid") == target["pid"]
+                    and title.casefold() in (row.get("title") or "").casefold()
+                ]
+                return {"structuredContent": {"windows": matches}, "content": [], "isError": False}
             if name == "get_window_state":
                 state = result.get("structuredContent") or {}
                 if any(state.get(k) != target[k] for k in ("pid", "window_id")):

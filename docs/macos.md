@@ -1,6 +1,16 @@
 # macOS 独立控制
 
-启用 `[computer] native = true` 后请参见 [YokeControl 通用窗口执行器](macos-helper.md)。下文介绍未启用该选项时使用的受限适配器。
+## 默认桌面 MCP
+
+安装 Cua Driver 和 Yoke 的 macos 依赖。使用系统账户原始 HOME 且无显式桌面配置时，默认聊天入口从 /Applications/CuaDriver.app 启动受限 MCP。只允许文本编辑和访达。打开目标窗口后再用 `/computer`、`/tools` 确认，核对每次审批。窗口内容可发送给模型。缺少驱动时其余工具仍可用，不会自动借用终端权限。
+
+按[示例](../examples/cua.toml)自定义应用标识和工具。迁移时替换旧的 `[computer]` 与同名 MCP 表。显式禁用 `[mcp_servers.computer-use]` 会阻止自动发现。`/computer revoke` 仅禁用当前会话。系统权限由 Cua Driver 单独持有，在系统设置中管理。
+
+窗口快捷键若标明 foreground，批准后目标窗口可能临时切到前台。请先核对应用、窗口和按键。操作支持 `expect` 时可声明期望的控件值、窗口关闭或指定应用新窗口的准确标题。后续读取单独审批。收到 `unknown_effect` 时先核查，避免重复执行。控件树中的值无法证明文件已落盘。详见[多窗口实测](17-desktop-recovery.md)。
+
+## 显式启用旧版 AX 适配器
+
+若仍要使用旧版 AX，设置 `[computer]` 下的 `enabled=true`、`local_apps=true` 和 `app="TextEdit"`。
 
 Yoke 直接使用 macOS 原生接口。模型可以来自独立的兼容端点，结构化观察不需要视觉模型和宿主桌面插件。若使用订阅或网络模型，批准读取的内容会发送给当前模型。请用可丢弃的测试窗口，勿打开含私密信息的文档。命名会话还可能将截图和读数写入本地存档。
 
@@ -36,13 +46,7 @@ Yoke 直接使用 macOS 原生接口。模型可以来自独立的兼容端点�
 
 ## 原生草稿测试窗口
 
-旧的 `--desktop pad` 专用模式已移除。日常使用按[原生 Helper 指南](macos-helper.md)配置 YokeControl。开发者可在完成授权后运行以下测试，临时编译并打开三个独立的 AppKit 测试窗口，每个用例结束时退出对应进程。
-
-```sh
-YOKE_COCOA_TEST=1 python -m pytest -q tests/test_unified_pad.py
-```
-
-[DraftPad](../tests/DraftPad.swift) 只接收普通 AppKit 事件。测试通过通用窗口工具定位、输入、保存、重开，并分别核对结构化结果、单窗口截图和外部替换文件后的拒绝提示。每次只允许新建临时目录下的 draft.txt。Docker 的 `--desktop lab` 仍独立运行。
+[DraftPad](../tests/DraftPad.swift) 是可丢弃的 AppKit 测试窗口，保留在测试目录中。Docker 的 `--desktop lab` 仍独立运行。
 
 ## 可选视觉路径
 

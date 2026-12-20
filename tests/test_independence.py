@@ -16,6 +16,9 @@ from yoke.tools import ToolError
 
 def test_doctor_prompts_only_on_request(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HOME", str(tmp_path))
+    cfg = tmp_path / ".config/yoke/config.toml"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text("[computer]\nenabled=true\nlocal_apps=true\n")
     request = Mock()
     monkeypatch.setattr("yoke.ax.request_access", request)
     monkeypatch.setattr(sys, "argv", ["yoke", "doctor", "--standalone"])
@@ -35,7 +38,7 @@ def test_release_blocks_alternative_inputs():
         "mcp__browser__browser_type",
         "computer_ax_press",
         "computer_type",
-        "computer_window_act",
+        "mcp__computer-use__click",
         "desktop_type",
     ):
         with pytest.raises(ToolError):

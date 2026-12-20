@@ -104,8 +104,10 @@ class _Server:
         self.scope = None
         if name == "computer-use" and config.get("_apps"):
             from .desktop_mcp import WindowScope
+            from .desktop_review import DesktopChecks
 
             self.scope = WindowScope(config["_apps"])
+            self.checks = DesktopChecks(config["_apps"])
         self.allowed = set(_strings(config, "tools"))
         self.discover = config.get("_discover")
         if not isinstance(self.discover, Discover):
@@ -181,6 +183,8 @@ class _Server:
             tool = self.bind(item, generation)
             if self.scope:
                 tool = self.scope.restrict(item.name, tool)
+                if tool:
+                    self.checks.attach(item.name, tool)
             if tool:
                 self.tools.append(tool)
         self.loaded = generation

@@ -2,7 +2,7 @@
 
 一个 Python 3.12 的 CLI Harness 样板。核心只有一个约定，模型决定下一步，Yoke 按调用 ID 校验、执行并回填工具结果。先读 [Session.loop](yoke/core.py)，再沿 [Context.request](yoke/context.py) 和 [dispatch](yoke/tools.py) 看上下文、权限及异常收尾。实现取舍见[调研与设计](docs/03-blueprint.md)，可验证的行为见[用户故事和验收证据](docs/04-blueprint-stories.md)。
 
-[独立工作流与使用说明](docs/14-native-workflows.md) · [macOS 原生控制](docs/macos-helper.md) · [真机验收与限制](docs/14-live.md)
+[独立工作流与使用说明](docs/14-native-workflows.md) · [macOS 电脑控制](docs/macos.md) · [真机验收与限制](docs/14-live.md)
 
 ## 快速使用
 
@@ -66,7 +66,7 @@ localhost_ports = [8000]
 
 ### macOS 电脑控制
 
-安装 `python -m pip install -e '.[macos]'` 后，在实际使用的终端执行 `yoke doctor`。需要时执行 `yoke doctor --request-ax`。进入工作台，在 Build + workspace 下用 `/status` 查看权限。试着要求“观察计算器，只在读数为 0 时按一次 7，重新观察并报告结果”。逐次核对并批准请求。结构化控制支持系统计算器和未命名的文本编辑窗口，不需要录屏。跨应用输入请使用[独立 YokeControl2](docs/macos-helper.md)，通过 `/computer` 查看权限。[DraftPad](docs/15-unified-control.md) 现为共用控制链路的测试窗口。
+在 macOS 安装 Cua Driver 和 `python -m pip install -e '.[macos]'`，将设备控制、录屏权限授予 Cua Driver。直接启动 `yoke`，在 Build + workspace 下查看 `/computer` 和 `/tools`。默认只允许文本编辑和访达，逐次审批窗口观察与操作。旧版 native 配置需按[示例](examples/cua.toml)替换。窗口内容可能发送给当前模型。
 
 [控制范围与授权](docs/macos.md) · [技术设计](docs/07-macos-design.md) · [实测记录](docs/08-macos-stories.md)
 
