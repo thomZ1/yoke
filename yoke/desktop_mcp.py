@@ -1,6 +1,7 @@
 """Optional macOS window scope for Cua Driver's individual MCP tools."""
 
-from .tools import ToolError
+from .desktop_pixels import check_pixels, frame
+from .tools import ToolError, schema
 
 # Only known window-local parameters. No alternate targets, sessions, output paths
 # or implicit foreground delivery. Unknown driver additions stay hidden until reviewed.
@@ -16,6 +17,8 @@ _FIELDS = {
     "type_text": "element_token text literal delay_ms",
     "set_value": "element_token value",
     "invoke_menu": "path",
+    "drag": "from_x from_y to_x to_y duration_ms",
+    "scroll": "direction amount x y element_token",
 }
 
 
@@ -72,9 +75,21 @@ class WindowScope:
     def __init__(self, apps, windows=None):
         self.windows = windows or {}
         self.apps = apps
-        self.snapshot = None
+        self.snapshot = self.frame = None
 
     def restrict(self, name, tool):
+        if name in ("clipboard_read", "clipboard_write"):
+            if self.apps is not None or self.windows:
+                return None
+            write = name == "clipboard_write"
+            tool.schema = schema(text=str) if write else schema(include_text=bool)
+            tool.description = (
+                "Global macOS clipboard. Plain text only, requires separate user approval."
+            )
+            tool.prepare = lambda **_: {
+                "scope": "全局剪贴板 · 覆盖原内容" if write else "全局剪贴板 · 可能将内容发送给模型"
+            }
+            return tool
         if name not in _FIELDS:
             return None
         listing = name == "list_windows"
@@ -101,6 +116,11 @@ class WindowScope:
                 "enum": ["background", "foreground"],
                 "description": "For window commands use foreground with window_id and NO element_token. Temporarily raises that window. Background only for focused controls.",
             }
+        if name == "get_window_state":
+            fields["visual_only"] = dict(
+                type="boolean",
+                description="Return screenshot pixels only without AX text or title. Use for visual tasks.",
+            )
         if listing:
             fields["title_contains"] = {"type": "string", "minLength": 1, "maxLength": 256}
             app = {"type": "string", "minLength": 1, "maxLength": 255}
@@ -116,6 +136,8 @@ class WindowScope:
                 "from that result. For window shortcuts use delivery_mode=foreground without "
                 "element_token. Never try to focus a window root as a control."
             )
+        if name in ("scroll", "drag", "click"):
+            tool.description += " Use window-local screenshot pixels from the top left. Scroll needs an element_token or x,y."
         required.extend(k for k in tool.schema.get("required", []) if k not in required)
         tool.schema = dict(
             type="object", properties=fields, required=required, additionalProperties=False
@@ -141,6 +163,13 @@ class WindowScope:
                     raise ToolError("stale_frame", "Call get_window_state again for this window")
                 if args.get("action") and not element_token:
                     raise ToolError("denied", "AX actions require a window element")
+                if name in ("scroll", "click", "drag"):
+                    if element_token and ("x" in args or "y" in args):
+                        raise ToolError("denied", "Use a token or pixels, never both")
+                    if not element_token:
+                        if name != "drag" and not {"x", "y"} <= args.keys():
+                            raise ToolError("denied", "Supply a window pixel or an element token")
+                        check_pixels(self.frame, window_id, args)
                 if name in ("set_value", "type_text") and not element_token:
                     raise ToolError("denied", "Text input needs an observed element_token")
                 if name in ("hotkey", "press_key", "invoke_menu") and not element_token:
@@ -158,7 +187,10 @@ class WindowScope:
                 args.pop("window_id")
             if not listing:
                 # A send may have taken effect even when delivery fails or times out.
-                self.snapshot = None
+                self.snapshot = self.frame = None
+            visual = args.pop("visual_only", False)
+            if visual:
+                args.update(include_screenshot=True, include_accessibility_tree=False)
             title = args.pop("title_contains", None)
             result = await send(**args)
             if listing and (title or self.windows):
@@ -176,8 +208,16 @@ class WindowScope:
                 state = result.get("structuredContent") or {}
                 if any(state.get(k) != target[k] for k in ("pid", "window_id")):
                     raise ToolError("denied", "Driver did not confirm the requested window")
-                if state.get("snapshot_id"):
-                    self.snapshot = target, state["snapshot_id"]
+                if image := result.get("image"):
+                    self.frame = frame(image, target["window_id"])
+                    state["pixel_size"] = self.frame[0]
+                if visual:
+                    if not self.frame:
+                        raise ToolError("stale_frame", "No confirmed screenshot available")
+                    state = {k: state[k] for k in ("pid", "window_id", "pixel_size")}
+                    result = dict(structuredContent=state, image=image, content=[], isError=False)
+                if self.frame or state.get("snapshot_id"):
+                    self.snapshot = target, state.get("snapshot_id")
             return result
 
         tool.prepare, tool.handler = prepare, scoped

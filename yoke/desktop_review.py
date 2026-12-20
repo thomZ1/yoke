@@ -85,7 +85,8 @@ class DesktopChecks:
             async def capture(**args):
                 self.elements = []
                 if (
-                    args.get("include_accessibility_tree", True)
+                    not args.get("visual_only")
+                    and args.get("include_accessibility_tree", True)
                     and args.get("tree_format", "markdown") == "markdown"
                 ):
                     args["tree_format"] = "both"
@@ -107,7 +108,7 @@ class DesktopChecks:
                 return result
 
             tool.handler = capture
-        elif tool.effect == "input":
+        elif tool.effect == "input" and name not in ("clipboard_read", "clipboard_write"):
             text = dict(type="string", minLength=1)
             tool.schema["properties"]["expect"] = dict(
                 type="object",

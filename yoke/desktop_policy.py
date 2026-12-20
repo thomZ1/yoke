@@ -83,6 +83,10 @@ def _action(name, args, element, level, edited):
             and "y" not in args
         ):
             return "allow"
+    if name == "scroll":
+        if args.get("element_token") and not element:
+            return "deny"
+        return "allow"
     if name in ("hotkey", "press_key"):
         keys = args["keys"] if name == "hotkey" else [*args.get("modifiers", []), args.get("key")]
         if isinstance(keys, str):
