@@ -13,7 +13,9 @@ from yoke.tools import Tool, ToolError, authorize, schema
 
 
 @pytest.mark.parametrize("mode,approvals", [("task", 1), ("session", 1), ("always", 3)])
-async def test_two_apps_and_denials(monkeypatch, mode, approvals):
+async def test_two_apps_and_denials(monkeypatch, mode, approvals, tmp_path):
+    # Mock windows must not contend with a live user's desktop.
+    monkeypatch.setattr("yoke.desktop_policy._lock", lambda: (tmp_path / "lock").open("w"))
     monkeypatch.setattr(desktop_apps, "resolve", lambda app: app)
     request = next(t for t in desktop_apps.app_tools() if t.name == "desktop_request")
     cfg = {

@@ -39,7 +39,7 @@ def _catalog():
 def _lookup(app):
     catalog = list(_catalog())
     matches = [(p, b) for p, b in catalog if app.casefold() in (p.stem.casefold(), b.casefold())]
-    if len(matches) != 1 or sum(b.casefold() == matches[0][1].casefold() for _, b in _catalog()) != 1:
+    if len(matches) != 1:
         raise ToolError("denied", "Use one exact, unambiguous installed app name or bundle ID")
     path, bundle = matches[0]
     if sum(b.casefold() == bundle.casefold() for _, b in catalog) != 1:
