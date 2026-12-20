@@ -4,6 +4,29 @@
 
 Yoke 是一个 Python 3.12 CLI Harness。运行 `python examples/minimal.py` 可以用离线样例跟踪一次模型决策、工具调用和结果回填。接入你自己的 API 后，直接运行 `yoke` 进入终端工作台。桌面控制统一使用 [Cua Driver](docs/macos.md)。
 
+## 先做一个能验收的小任务
+
+[装好依赖](#快速使用)后，在仓库根目录运行下面两条命令。默认离线，模型决策由脚本提供，读文件、预览 Diff、授权和写入使用真实 Yoke 工具。
+
+```sh
+python examples/verified_edit.py
+python examples/verified_edit.py --deny
+```
+
+第一次只把临时配置的端口从 8000 改到 9000。第二次拒绝修改，文件必须原样保留。两次都由程序读取文件判分。[跟着源码做实验](docs/harness-lab.md)可以看到工具结果怎样回到模型，以及怎样换成自己的 API。
+
+### Yoke 能完成哪些公开任务？
+
+在 macOS 上使用 Yoke + gpt-6.3-astra high，独立判分得到以下小样本结果。每题只提交一次，题目经过挑选，不能外推到官方完整榜单。
+
+| 题库 | 实际做了什么 | 通过题数 |
+|---|---|---:|
+| Terminal-Bench 2.0 本机适配 | 生成日志匹配规则、实现并发取消及清理 | 2 / 2 |
+| Aider Polyglot Python | 读代码、改文件，再由验收侧运行 85 个上游测试 | 5 / 5 |
+| HumanEval | 读取函数要求，返回源码并运行原始检查 | 5 / 5 |
+
+[评测方法与逐题结果](docs/28-bench.md) · [脱敏记录](docs/28-bench.jsonl) · [第三期学习计划](docs/phase3.md)
+
 ## 从开发过程学 Harness
 
 1. [开发指南](docs/development-guide.md)沿着 Git 历史走一遍，从离线工具调用读到中断恢复和隔离开发。

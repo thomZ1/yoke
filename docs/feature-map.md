@@ -124,3 +124,7 @@
 界面候选 b7ad84a、01d149c · 74×22 与 116×28 复测帮助、状态、Esc、冲突保护与中文草稿。合并轮常规 501 通过、7 未选，后续新增断言随视图套件 45 项通过。见[复测说明](26-tui.md)。
 
 be28b94 · macOS · gpt-6.3-astra high · WEB-01、MOD-03、UI-01/02。修复默认 Responses 地址识别，订阅与原 API 同进程搜索、读回和拒绝后继续通过。xterm.js 连接真实 PTY 完成宽窄屏视觉验收。513 通过、7 未选。[首试、复测、环境限制与清理](27-p0.md)。
+
+0bffaa2 · macOS · Astra high · FILE-02、POL-01、MOD-03。[本机公开任务](28-bench.md)中 Terminal-Bench 2.0 适配题 2/2，Aider Python 5/5，独立判分通过。另测 HumanEval 5/5。仅 CLI，未跑官方全量与 TUI，临时环境已清理。后续见[第三期计划](phase3.md)。
+
+FILE-02、POL-01 · [文件读写教学实验](harness-lab.md)在离线模式与 Astra high 下分别验证批准和拒绝。错误值与虚假完成均未通过判分。示例、编辑、文件和权限回归 52 通过，另有 18 个子测试通过。仅验证教学 CLI，未改动工作台。
