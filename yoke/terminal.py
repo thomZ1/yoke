@@ -17,6 +17,24 @@ from .workbench import Route
 
 ROUTE_COMMANDS = ("/provider", "/model", "/models", "/new", "/clear")
 
+# Pure inspections are temporary. Changes, errors, approvals and tool results stay in history.
+INSPECTIONS = {
+    "/help",
+    "/status",
+    "/context",
+    "/task",
+    "/memory",
+    "/memory stats",
+    "/memory list",
+    "/worktree",
+    "/jobs",
+    "/computer",
+    "/skills",
+    "/hooks",
+    "/mcp",
+    "/provider help",
+}
+
 STATUS = {
     "completed": "完成",
     "cancelled": "已中断",
@@ -47,6 +65,7 @@ class Terminal:
             detail=True,
             step=0,
         )
+        self.inspection = ""
         self.panel = ""
         self.editor = TextArea(
             height=2,
@@ -106,6 +125,12 @@ class Terminal:
         self.app.invalidate()
 
     def note(self, text, kind="info"):
+        if self.inspection and kind == "info":
+            self.state["guide"] = self.inspection
+            self.state.setdefault("details", []).append(text)
+            self.app.invalidate()
+            return
+        self.close_guide()
         history = self.state["history"]
         history.append((kind, text))
         del history[:-300]
@@ -225,7 +250,13 @@ class Terminal:
             self.note(f"已恢复 {session.cfg['session']} · {len(session.history)} 条上下文记录")
         self.refresh()
 
+    def close_guide(self):
+        if self.state.pop("guide", None):
+            self.state.pop("details", None)
+            self.state["scroll"] = 0
+
     def open_menu(self, name, title, rows):
+        self.close_guide()
         self.panel = name
         self.state.update(menu=title, choices=rows, selected=0, scroll=0)
 
@@ -237,6 +268,8 @@ class Terminal:
         if self.panel not in ("", "slash"):
             return
         text = buffer.text
+        if text:
+            self.close_guide()
         if text.startswith("/") and " " not in text and "\n" not in text:
             query = text[1:].lower()
             rows = [("/" + k, v) for k, v in commands.COMMANDS.items() if query in k or query in v]
@@ -249,10 +282,16 @@ class Terminal:
         self.app.exit(result=0)
 
     async def handle(self, text):
+        self.close_guide()
         if text is None:
             await self.switch(self.args)
         elif text.startswith("/"):
-            await commands.execute(self, text)
+            if text in INSPECTIONS or text.startswith("/memory search "):
+                self.inspection = text.split()[0]
+            try:
+                await commands.execute(self, text)
+            finally:
+                self.inspection = ""
         elif self.session:
             session = self.session
             self.note(text, "user")
@@ -390,7 +429,7 @@ class Terminal:
         def scroll(event):
             w, h = self.size()
             up = event.key_sequence[-1].key == "pageup"
-            sign = 1 if up != bool(self.decision) else -1
+            sign = 1 if up != bool(self.decision or self.state.get("guide")) else -1
             limit = view.scroll_limit(self.state, w, h)
             self.state["scroll"] = min(limit, max(0, self.state["scroll"] + sign * max(1, h - 4)))
 
@@ -417,6 +456,8 @@ class Terminal:
                     buffer.document, self.draft = self.draft, None
             elif self.task:
                 self.task.cancel()
+            elif self.state.get("guide"):
+                self.close_guide()
             elif self.text:
                 buffer.reset()
             elif event.key_sequence[-1].key == "c-c":
