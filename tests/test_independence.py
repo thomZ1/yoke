@@ -22,18 +22,35 @@ def test_doctor_explains_external_permissions(tmp_path, monkeypatch, capsys):
 
 
 def test_release_blocks_alternative_inputs():
-    release = Release("UTC", desktop=True)
+    release = Release("UTC")
     release.reset("2026-04-02")
     for name in (
         "mcp__browser__browser_type",
-        "computer_ax_press",
-        "computer_type",
+        "desktop_launch",
+        "desktop_observe",
+        "write_file",
+        "edit_file",
+        "apply_patch",
+        "rollback_file",
+        "shell",
+        "process_serve",
+        "parallel_agents",
+        "task_step",
+        "unknown_extension",
         "mcp__computer-use__click",
         "desktop_type",
     ):
         with pytest.raises(ToolError):
             release.before(name, {"text": "unverified"})
-    release.before("desktop_observe", {})
+    for name in (
+        "read_file",
+        "clock_now",
+        "load_skill",
+        "mcp__inventory__get_version",
+        "web_search",
+        "web_fetch",
+    ):
+        release.before(name, {})
 
 
 @pytest.mark.parametrize("explicit", [True, False])

@@ -3,6 +3,7 @@
 import secrets
 
 from yoke.core import Tool, ToolError, schema
+from yoke.release import Release
 
 
 class Gate:
@@ -128,3 +129,39 @@ def desktop_tools(config):
         tool("type", "Fill focused empty field with printable ASCII.", frame_id=str, text=str),
         tool("key", "Press Tab from the focused field.", frame_id=str, key=str),
     ]
+
+
+class DraftRelease(Release):
+    """The simulated draft story adds save and reopen checks to read-only evidence."""
+
+    def reset(self, day):
+        super().reset(day)
+        self.current = self.saved = self.confirmed = None
+
+    def before(self, name, args):
+        if name == "desktop_observe":
+            return
+        if name not in {"desktop_type", "desktop_click", "desktop_key"}:
+            return super().before(name, args)
+        if not self.line:
+            raise ToolError("verification_required", "Need verified stable release before input", True)
+        if name == "desktop_type" and args["text"] != self.line:
+            raise ToolError("denied", "Unexpected draft contents")
+        if args.get("target") == "save" and self.current != self.line:
+            raise ToolError("denied", "Check draft before saving")
+
+    def record(self, name, args, data):
+        if not name.startswith("desktop_"):
+            return super().record(name, args, data)
+        self.current = data["text"]
+        if args.get("target") == "save":
+            self.saved = self.current if data["saved"] else None
+        if name == "desktop_observe" and data["reopened"] and data["saved"] and data["save_count"] == 1:
+            self.confirmed = self.current
+
+    def failure(self):
+        return "未核实当天稳定版，未填写草稿" if not self.line else "草稿状态未确认，请核对"
+
+    def finish(self):
+        if self.line and self.saved == self.confirmed == self.line:
+            return self.line + "（已保存草稿，未发布）"
