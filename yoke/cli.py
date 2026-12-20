@@ -126,17 +126,7 @@ async def build(cfg, stack, skills, warning=warn):
     if cfg.get("web"):
         tools.extend(web_tools(cfg["web"]))
     profile = cfg.get("profile")
-    if profile == "pad":
-        from .cocoa import cocoa_tools
-
-        if sys.platform != "darwin":
-            raise ValueError("DraftPad requires macOS")
-        destination = Path.home() / ".local/state/yoke/drafts"
-        destination.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if destination.is_symlink():
-            raise ValueError("Invalid draft directory")
-        tools.extend(cocoa_tools(stack, destination / f"{uuid.uuid4().hex}.txt"))
-    elif cfg.get("computer", {}).get("enabled") and not profile:
+    if cfg.get("computer", {}).get("enabled") and not profile:
         if cfg["computer"].get("native"):
             from .mac_documents import document_tools
             from .mac_native import native_tools
@@ -152,7 +142,11 @@ async def build(cfg, stack, skills, warning=warn):
                 tools.extend(ax_tools())
             if cfg["provider"] != "codex" and cfg.get("vision", False):
                 tools.extend(computer_tools(cfg["computer"]))
-    if profile and profile != "pad":
+    if profile:
+        if profile not in cfg.get("desktop", {}):
+            raise ValueError(
+                f"Unknown desktop profile {profile!r}. For macOS use [computer] native=true."
+            )
         from .desktop import desktop_tools
 
         if not cfg.get("vision", False):
@@ -332,7 +326,7 @@ async def start(args):
                             k for k, v in cfg.get("mcp", {}).items() if not v.get("enabled", True)
                         ],
                         search=cfg.get("web", {}).get("provider"),
-                        computer="YokeControl" if native else cfg.get("computer", {}).get("app"),
+                        computer="YokeControl2" if native else cfg.get("computer", {}).get("app"),
                         helper=helper,
                         standalone=cfg["standalone"],
                         macos=capabilities() if sys.platform == "darwin" else None,

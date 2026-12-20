@@ -35,12 +35,12 @@ def test_release_blocks_alternative_inputs():
         "mcp__browser__browser_type",
         "computer_ax_press",
         "computer_type",
-        "computer_pad_type",
+        "computer_window_act",
         "desktop_type",
     ):
         with pytest.raises(ToolError):
             release.before(name, {"text": "unverified"})
-    release.before("computer_pad_observe", {})
+    release.before("desktop_observe", {})
 
 
 @pytest.mark.skipif(

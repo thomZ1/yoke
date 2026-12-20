@@ -96,7 +96,10 @@ class Policy:
             and "computer" in self.disabled_plugins
         ):
             return False
-        if tool.name == "parallel_agents" and "files" in self.disabled_plugins:
+        if (
+            tool.name in ("parallel_agents", "computer_name_new_folder")
+            and "files" in self.disabled_plugins
+        ):
             return False
         if _plugin(tool) in self.disabled_plugins:
             return False

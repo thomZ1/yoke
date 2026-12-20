@@ -42,7 +42,7 @@ def test_project_open_only_visible_files(tmp_path, monkeypatch):
     doc = root / "read.txt"
     doc.write_text("fixture")
     (root / "link.txt").symlink_to(doc)
-    (tool,) = document_tools(dict(workspace=root, computer=dict(apps=["TextEdit", "Finder"])))
+    tool, *_ = document_tools(dict(workspace=root, computer=dict(apps=["TextEdit", "Finder"])))
     assert tool.prepare("Finder", ".")["path"] == str(root.resolve())
     assert tool.prepare("TextEdit", "read.txt")["path"] == str(doc.resolve())
     for app, path in [
@@ -85,6 +85,8 @@ async def test_settings_title_only_and_input_denied(monkeypatch):
         obs.prepare(app, 8, True)
     obs.prepare(app, 8, False)
     result = await obs.handler(app, 8, False)
+    assert "Screenshots are disabled" in result["visibility"]
+    assert "Screenshots forbidden for: System Settings" in obs.description
     assert "secret" not in str(result) and result["helper_permissions"]["accessibility"]
     with pytest.raises(ToolError, match="read-only"):
         tools["computer_window_act"].prepare(result["frame_id"], "key", 0, "return", 0, 0, 0, 0)

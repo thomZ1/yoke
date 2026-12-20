@@ -2,9 +2,11 @@
 
 import asyncio
 import os
+import sys
 from pathlib import Path
 
 from .local import _directory, _regular_stat, _workspace_path
+from .mac_folders import NewFolder
 from .mac_native import _BUILTINS, _apps
 from .tools import Tool, ToolError, schema
 
@@ -15,6 +17,8 @@ def document_tools(cfg):
     allowed = {k: v for k, v in apps.items() if k in ("TextEdit", "Finder") and v == _BUILTINS[k]}
     if not allowed or Path.home().is_relative_to(root):
         return []
+
+    folder = NewFolder(root) if "Finder" in allowed and sys.platform == "darwin" else None
 
     def target(app, path):
         if app not in allowed:
@@ -43,16 +47,25 @@ def document_tools(cfg):
 
     async def launch(app, path):
         resource = target(app, path)
+        if folder and app == "Finder":
+            folder.remember(resource["path"])
         proc = await asyncio.create_subprocess_exec(
             "/usr/bin/open", "-a", allowed[app], resource["path"], stderr=asyncio.subprocess.DEVNULL
         )
         if await proc.wait():
+            if folder:
+                folder.opened = None
             raise ToolError("unknown_effect", "Check the requested application")
-        return dict(submitted=True, verify="List windows again and observe the matching window.")
+        result = dict(submitted=True, verify="List windows again and observe the matching window.")
+        if folder and app == "Finder":
+            result["hint"] = (
+                "For a new folder, use cmd+shift+n once then computer_name_new_folder for a verified rename."
+            )
+        return result
 
     params = schema(app=str, path=str)
     params["properties"]["app"]["enum"] = list(allowed)
-    return [
+    tools = [
         Tool(
             "computer_open_item",
             "Open workspace folder ('.' for root) in Finder or existing .txt in TextEdit. List windows to verify.",
@@ -62,3 +75,6 @@ def document_tools(cfg):
             prepare=target,
         )
     ]
+    if folder:
+        tools.append(folder.tool())
+    return tools

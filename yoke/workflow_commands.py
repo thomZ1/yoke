@@ -42,4 +42,4 @@ async def manage(ui, name, args):
         names = {"accessibility": "设备控制", "screen_capture": "录屏", "post_event": "模拟输入"}
         access = " · ".join(v + (" ✓" if result.get(k) else " 未授权") for k, v in names.items())
         grants = sum(isinstance(k, tuple) for k in s.policy.grants)
-        ui.note(f"YokeControl · {access}\n持续观察 {grants} 项 · /computer revoke 撤销")
+        ui.note(f"YokeControl2 · {access}\n持续观察 {grants} 项 · /computer revoke 撤销")

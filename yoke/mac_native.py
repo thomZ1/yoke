@@ -17,8 +17,8 @@ from pathlib import Path
 from .tools import Tool, ToolError, schema
 
 _HOME = Path.home() / ".config/yoke"
-APP = _HOME / "YokeControl.app"
-_PAIR = _HOME / "keys" / "mac-control"
+APP = _HOME / "YokeControl2.app"
+_PAIR = _HOME / "keys" / "mac-control-v2"
 _BUILTINS = {
     "Calculator": "/System/Applications/Calculator.app",
     "TextEdit": "/System/Applications/TextEdit.app",
@@ -43,12 +43,12 @@ def build():
         executable = contents / "MacOS" / "YokeControl"
         executable.parent.mkdir(parents=True)
         info = dict(
-            CFBundleIdentifier="local.yoke.control",
-            CFBundleName="YokeControl",
+            CFBundleIdentifier="local.yoke.control.v2",
+            CFBundleName="YokeControl2",
             CFBundleExecutable=executable.name,
             CFBundlePackageType="APPL",
             LSUIElement=True,
-            CFBundleVersion="1",
+            CFBundleVersion="2",
             LSMinimumSystemVersion="14.0",
             YokePairingHash=base64.b64encode(hashlib.sha256(token.encode()).digest()).decode(),
         )
@@ -123,7 +123,9 @@ def rpc(request):
     if error := value.get("error"):
         if error == "stale_frame":
             raise ToolError(
-                error, "List windows again and observe a fresh frame. Do not repeat blind input."
+                error,
+                "Window changed before input. List windows and observe again with visual=false. "
+                "Verify the target and result before requesting a new action.",
             )
         raise ToolError(error, "Check YokeControl permissions and the action arguments.")
     return value
@@ -178,19 +180,6 @@ def _apps(config):
             raise ValueError("Ambiguous app name")
         result[path.stem] = str(path)
     return result
-
-
-def _reactivate(req):
-    """Approval may focus Terminal. Never open a new app or select another window."""
-    from AppKit import NSRunningApplication
-
-    app = NSRunningApplication.runningApplicationWithProcessIdentifier_(req["pid"])
-    if not app or app.isTerminated() or str(app.bundleURL().path()) != req["path"]:
-        raise ToolError("stale_frame", "Application exited. List windows before continuing.")
-    if not app.isActive():
-        if not app.activateWithOptions_(0):
-            raise ToolError("stale_frame", "Activate the window and observe again")
-        time.sleep(0.18)
 
 
 def native_tools(config, vision, grants=None):
@@ -267,16 +256,28 @@ def native_tools(config, vision, grants=None):
             raise ToolError("denied", "Missing observation approval")
         return await capture(req, app)
 
-    async def capture(req, app):
+    async def capture(req, app, grant=None):
         nonlocal frame
-        data = await asyncio.to_thread(rpc, req)
+        # macOS can briefly hide an AX window during activation. Retry reads
+        # only, keeping the exact approved PID, window and observation mode.
+        try:
+            data = await asyncio.to_thread(rpc, req)
+        except ToolError as exc:
+            if exc.code != "stale_frame":
+                raise
+            await asyncio.sleep(0.25)
+            if grant and grant not in grants:
+                raise ToolError("denied", "Observation revoked")
+            data = await asyncio.to_thread(rpc, req)
         if (data.get("pid"), data.get("window_id")) != (req["pid"], req["window_id"]):
             raise ToolError("stale_frame", "Window changed")
         # Optional title-only views keep private sidebar entries out of model context.
+        data.pop("documentID", None)
         controls = data["controls"]
         if app in private:
             controls[:] = [c for c in controls if c.get("role") == "AXWindow"]
             data["partial"] = True
+            data["visibility"] = "Title only. Screenshots are disabled. Use visual=false."
         if req["path"] == _BUILTINS["System Settings"]:
             data["helper_permissions"] = await asyncio.to_thread(status)
             data["read_only"] = True
@@ -289,14 +290,13 @@ def native_tools(config, vision, grants=None):
             time.monotonic(),
             dict(req, stamp=data.pop("stamp")),
             controls,
-            data.get("active", False),
         )
         return dict(data, frame_id=frame_id, app=app)
 
     def target(frame_id, action, ref, text, x, y, end_x, end_y):
         if not frame or frame[0] != frame_id or time.monotonic() - frame[1] > 90:
             raise ToolError("stale_frame", "Observe this window again")
-        _, _, req, controls, active = frame
+        _, _, req, controls = frame
         if req["path"] == _BUILTINS["System Settings"]:
             raise ToolError("denied", "System Settings is read-only")
         if action not in _ACTIONS:
@@ -305,13 +305,13 @@ def native_tools(config, vision, grants=None):
             raise ToolError("stale_frame", "Observe and choose an actionable control")
         if not 0 <= ref <= 60 or any(abs(v) > 10000 for v in (x, y, end_x, end_y)):
             raise ToolError("denied", "Control or coordinate outside limits")
+        if action in ("key", "type") and ref:
+            raise ToolError(
+                "denied",
+                "Keyboard actions target the focused field. Use ref=0 or fill a specific control.",
+            )
         if action in _POINTER and not req["visual"]:
             raise ToolError("denied", "Mouse input requires an approved visual frame")
-        if not active and action in _POINTER | {"key", "type"}:
-            raise ToolError(
-                "stale_frame",
-                "Use focus on this frame, then observe again before keyboard or pointer input.",
-            )
         if action in ("key", "type", "fill") and not (0 < len(text) <= 500 and text.isprintable()):
             raise ToolError("denied", "Use 1–500 printable characters")
         label = (
@@ -326,17 +326,16 @@ def native_tools(config, vision, grants=None):
             if action in ("fill", "press")
             else ""
         )
-        focus_note = " · restore foreground" if active and action in _POINTER | {"key", "type"} else ""
+        focus_note = " · restore foreground" if action in _POINTER | {"key", "type"} else ""
         return f"{req['path']} pid={req['pid']} window={req['window_id']} {action} {label} · may change app data{focus_note}"
 
     async def act(**args):
         nonlocal frame
         target(**args)
-        _, _, req, _, active = frame
+        _, _, req, _ = frame
         frame = None
-        if active and args["action"] in _POINTER | {"key", "type"}:
-            await asyncio.to_thread(_reactivate, req)
-        response = await asyncio.to_thread(rpc, dict(req, op="act", **args))
+        restore = args["action"] in _POINTER | {"key", "type"}
+        response = await asyncio.to_thread(rpc, dict(req, op="act", restore=restore, **args))
         req.pop("stamp")
         # A post-observation is a separate read, never a replay of a submitted action.
         grant = ("observe", observation_key(req))
@@ -347,7 +346,12 @@ def native_tools(config, vision, grants=None):
             and grant in grants
         ):
             try:
-                fresh = await capture(req, Path(req["path"]).stem)
+                # Let the rename field or edited-document title settle.
+                if args["action"] in ("key", "fill", "type"):
+                    await asyncio.sleep(0.6)
+                if grant not in grants:
+                    raise ToolError("denied", "Observation revoked")
+                fresh = await capture(req, Path(req["path"]).stem, grant)
                 if grant in grants:
                     return dict(response, **fresh, verify="Check the new frame before continuing.")
                 frame = None
@@ -362,6 +366,9 @@ def native_tools(config, vision, grants=None):
             verify="Observe again before claiming success. If closed, list windows and recover.",
         )
 
+    observation = "Use visual=false for AX and keys. Use visual=true only for pixels."
+    if private:
+        observation += " Screenshots forbidden for: " + ", ".join(private) + "."
     arguments = schema(frame_id=str, action=str, ref=int, text=str, x=int, y=int, end_x=int, end_y=int)
     arguments["properties"]["action"]["enum"] = list(_ACTIONS)
     return [
@@ -378,7 +385,7 @@ def native_tools(config, vision, grants=None):
         ),
         Tool(
             "computer_window_observe",
-            "Read AX controls, with optional window screenshot. Reobserve after every action.",
+            observation,
             schema(app=str, window_id=int, visual=bool),
             "screen",
             observe,
@@ -386,7 +393,7 @@ def native_tools(config, vision, grants=None):
         ),
         Tool(
             "computer_window_act",
-            "One action on a fresh frame. press/fill use ref. type/fill/key use text (e.g. cmd+s, cmd+shift+n, return). Focus first for key/type/mouse. Visual x,y are image pixels. Drag to end_x,end_y. Scroll end_y pixels (+up). Unused numbers=0, text=''. Verify using returned fresh frame_id if present, otherwise observe again.",
+            "One action on a fresh frame. press/fill use ref. type/fill/key use text (e.g. cmd+s, cmd+shift+n, return). Key/type/mouse restore the approved window focus. Prefer visual=false for keyboard and AX. Visual x,y are image pixels. Drag to end_x,end_y. Scroll end_y pixels (+up). Unused numbers=0, text=''. Verify using returned fresh frame_id if present, otherwise observe again.",
             arguments,
             "input",
             act,
