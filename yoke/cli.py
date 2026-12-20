@@ -113,17 +113,12 @@ async def prompt(message):
 
 async def build(cfg, stack, skills, warning=warn):
     from .edit import edit_tools
-    from .hooks import install
     from .mcp_bridge import mcp_tools
-    from .project import Project
     from .shell import development_tools
     from .web import web_tools
 
     tools = local_tools(cfg["workspace"], skills)
     tools.extend(edit_tools(cfg))
-    if cfg.get("_run_session"):
-        cfg["_project"] = Project(cfg)
-        await install(cfg, stack, warning)
     tools.extend(development_tools(cfg, stack))
     if cfg.get("web"):
         tools.extend(web_tools(cfg["web"]))
@@ -181,7 +176,11 @@ def verifier_for(cfg, external):
 
 async def open_session(cfg, stack, skills, model, events, approve, warning=warn):
     """Both terminal frontends own one lifetime for tools, hooks and the model."""
-    cfg["_run_session"] = True
+    from .hooks import install
+    from .project import Project
+
+    cfg["_project"] = Project(cfg)
+    await install(cfg, stack, warning)
     tools, external = await build(cfg, stack, skills, warning)
     return Session(
         cfg,

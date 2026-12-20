@@ -19,6 +19,10 @@ test = ["pyte>=0.8,<1", "pytest>=8", "pytest-asyncio>=1", "pillow>=10"]
 packages = ["yoke"]
 
 [tool.pytest.ini_options]
+markers = [
+    "integration: multi-component and system test suites",
+    "live: external model or search service, may incur charges",
+]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
