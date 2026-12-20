@@ -23,7 +23,6 @@ class Release:
         self.results = {}
 
     def before(self, name, args):
-        name = name.replace("computer_pad_", "desktop_", 1)
         if name.startswith("mcp__") and name != "mcp__inventory__get_version":
             raise ToolError("denied", "Only inventory lookups are allowed in the release workflow")
         if name.startswith("computer_"):
@@ -67,7 +66,6 @@ class Release:
                     self.line = " | ".join([self.day, self.project, self.registered, version, url])
 
     def record(self, name, args, data):
-        name = name.replace("computer_pad_", "desktop_", 1)
         if name == "read_file" and args["path"] == "project.json":
             self.project = self.registered = self.line = self.latest = None
             self.results.clear()

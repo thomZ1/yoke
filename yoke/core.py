@@ -68,7 +68,7 @@ class Session:
             rules += "Prefer edit_file or apply_patch for code changes. Use file_diff to review. "
         if "computer_window_observe" in available:
             rules += (
-                "Use only computer_* tools for desktop tasks. Inspect windows first. "
+                "Use only computer_* tools for desktop tasks. Inspect windows first. Prefer visual=false for AX controls and keyboard. "
                 "Act on fresh frames and verify changes. On stale windows re-list and re-observe. "
                 "Never work around denials. Never repeat a write with uncertain outcome. "
             )
@@ -89,9 +89,9 @@ class Session:
             )
         else:
             rules += "Web search is unavailable here. Check /permissions and /plugins if relevant. "
-        if "computer_ax_observe" in available or "computer_pad_observe" in available:
+        if "computer_ax_observe" in available:
             rules += (
-                "For desktop tasks prefer structured computer_ax tools or computer_pad for Yoke DraftPad. "
+                "For desktop tasks prefer structured computer_ax tools. "
                 "Use only the listed computer tools or browser MCP. Never use JS to bypass permissions. "
                 "Use a fresh frame for each action, then verify the result by reading it back. "
                 "The host's private tabs and desktop bridge are unavailable. "

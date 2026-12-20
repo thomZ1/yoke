@@ -66,7 +66,7 @@ localhost_ports = [8000]
 
 ### macOS 电脑控制
 
-安装 `python -m pip install -e '.[macos]'` 后，在实际使用的终端执行 `yoke doctor`。需要时执行 `yoke doctor --request-ax`。进入工作台，在 Build + workspace 下用 `/status` 查看权限。试着要求“观察计算器，只在读数为 0 时按一次 7，重新观察并报告结果”。逐次核对并批准请求。结构化控制支持系统计算器和未命名的文本编辑窗口，不需要录屏。另可运行 `yoke chat --desktop pad` 试用自有原生草稿窗口。
+安装 `python -m pip install -e '.[macos]'` 后，在实际使用的终端执行 `yoke doctor`。需要时执行 `yoke doctor --request-ax`。进入工作台，在 Build + workspace 下用 `/status` 查看权限。试着要求“观察计算器，只在读数为 0 时按一次 7，重新观察并报告结果”。逐次核对并批准请求。结构化控制支持系统计算器和未命名的文本编辑窗口，不需要录屏。跨应用输入请使用[独立 YokeControl2](docs/macos-helper.md)，通过 `/computer` 查看权限。[DraftPad](docs/15-unified-control.md) 现为共用控制链路的测试窗口。
 
 [控制范围与授权](docs/macos.md) · [技术设计](docs/07-macos-design.md) · [实测记录](docs/08-macos-stories.md)
 

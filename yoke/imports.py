@@ -129,8 +129,6 @@ def _computer(cfg, plugins, sources):
 
 def local_devices(cfg, *, browser=False):
     """Native tools work without any host plugin, login or private browser channel."""
-    if cfg.get("profile") == "pad":
-        return
     if sys.platform == "darwin" and "computer" not in cfg:
         from importlib.util import find_spec
 

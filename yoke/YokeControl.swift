@@ -217,10 +217,26 @@ func run(_ req: Object) async throws -> Object {
     AXUIElementSetMessagingTimeout(root,0.35)
     let matches = (attribute(root,"AXWindows") as? [AXUIElement] ?? []).filter({ frame($0) == rect })
     guard matches.count == 1, let win = matches.first else { throw Fault.stale_frame }
+    // Terminal approval can take focus. Restore only the bound window, then
+    // rebuild the AX tree and validate the approved state before posting input.
+    if op == "act", req["restore"] as? Bool == true {
+        guard app.activate(options: []),
+              AXUIElementPerformAction(win, "AXRaise" as CFString) == .success
+        else { throw Fault.stale_frame }
+        for _ in 0..<15 {
+            if app.isActive, let front = attribute(root,"AXFocusedWindow"), CFEqual(front,win) { break }
+            try await Task.sleep(nanoseconds:20_000_000)
+        }
+        guard app.isActive, let front = attribute(root,"AXFocusedWindow"), CFEqual(front,win)
+        else { throw Fault.stale_frame }
+    }
     var tree = Tree()
     tree.walk(win)
     var record: Object = ["pid":pid,"window_id":id,"bounds":NSStringFromRect(rect),
-                          "controls":tree.rows,"active":app.isActive]
+                          "controls":tree.rows]
+    if let doc = attribute(win,"AXDocument") as? String {
+        record["documentID"] = digest(Data(doc.utf8))
+    }
     var image: Data?
     if req["visual"] as? Bool == true {
         image = try await screenshot(id,rect)
@@ -237,6 +253,7 @@ func run(_ req: Object) async throws -> Object {
         return ["submitted":true,"window_open":stillOpen,"active":app.isActive]
     }
     guard op == "observe" else { throw Fault.denied }
+    record["active"] = app.isActive
     record["stamp"] = stamp
     if let image { record["image"] = "data:image/jpeg;base64," + image.base64EncodedString() }
     return record

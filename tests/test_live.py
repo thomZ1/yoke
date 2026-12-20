@@ -45,10 +45,6 @@ async def live_model(stack):
 def live_pad(stack, output, offset=20):
     lab = os.getenv("YOKE_LIVE_DESKTOP", "docker")
     print(f"Live desktop={lab}", flush=True)
-    if lab == "pad":
-        from yoke.cocoa import cocoa_tools
-
-        return cocoa_tools(stack, output, images=True)
     if lab != "docker":
         raise ValueError("Unsupported live test desktop")
     return desktop_tools(dict(_stack=stack, output=output, offset=offset))

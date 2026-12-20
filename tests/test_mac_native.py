@@ -159,3 +159,44 @@ async def test_permissions_without_settings_window(monkeypatch):
     with pytest.raises(ToolError, match="Do not repeat") as failure:
         await tools["computer_windows"].handler("System Settings")
     assert failure.value.code == "app_unavailable"
+
+
+@pytest.mark.parametrize("action,restore", [("key", True), ("type", True), ("press", False)])
+async def test_bound_focus_recovery_is_part_of_one_approved_action(lab, action, restore):
+    calls, obs, act = lab
+    obs.prepare("Calculator", 5, False)
+    view = await obs.handler("Calculator", 5, False)
+    args = dict(
+        frame_id=view["frame_id"],
+        action=action,
+        ref=0 if restore else 3,
+        text="return",
+        x=0,
+        y=0,
+        end_x=0,
+        end_y=0,
+    )
+    assert ("restore foreground" in act.prepare(**args)) == restore
+    assert (await act.handler(**args))["submitted"]
+    assert calls[-1]["restore"] == restore
+    assert calls[-1]["window_id"] == 5
+    assert [c["op"] for c in calls] == ["windows", "observe", "act"]
+
+
+async def test_focus_loss_never_replays_a_key(lab, monkeypatch):
+    calls, obs, act = lab
+    obs.prepare("Calculator", 5, False)
+    view = await obs.handler("Calculator", 5, False)
+
+    def fail(req):
+        calls.append(req)
+        raise ToolError("stale_frame", "window changed")
+
+    monkeypatch.setattr(native, "rpc", fail)
+    for _ in range(2):
+        with pytest.raises(ToolError) as err:
+            await act.handler(
+                frame_id=view["frame_id"], action="key", ref=0, text="cmd+s", x=0, y=0, end_x=0, end_y=0
+            )
+        assert err.value.code == "stale_frame"
+    assert [c["op"] for c in calls].count("act") == 1
