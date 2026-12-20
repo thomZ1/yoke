@@ -12,7 +12,16 @@ def _excerpt(item):
     """Keep evidence as plain text. Never reproduce a callable item or image."""
     kind = item.get("type")
     if kind == "function_call":
-        return "tool " + item["name"]
+        name = item["name"]
+        if name in ("edit_file", "apply_patch", "rollback_file", "file_diff", "read_file"):
+            import json
+
+            try:
+                path = json.loads(item["arguments"])["path"]
+            except (KeyError, TypeError, ValueError):
+                path = "?"
+            return f"tool {name} {str(path)[:160]}"
+        return "tool " + name
     if kind == "function_call_output":
         content = item["output"]
         label = "result"
@@ -72,6 +81,20 @@ class Context:
     def restore(self):
         if self.snapshot:
             self.compactions = self.snapshot.restore(self.session)
+
+    def fork(self, label):
+        session = self.session
+        if session.unresolved or getattr(session, "pending", None):
+            raise ValueError("先核实未完成的操作")
+        branch = Snapshot(dict(session.cfg, session=label))
+        if branch.path.exists():
+            raise ValueError("分支名称已存在")
+        if self.snapshot:
+            branch.archive = self.snapshot.archive.copy()
+        branch.save(session)
+        self.snapshot = branch
+        session.cfg["session"] = label
+        session.policy.grants.clear()
 
     def stats(self):
         tools = self.session.policy.visible_tools()

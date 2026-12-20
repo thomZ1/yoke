@@ -110,11 +110,18 @@ async def prompt(message):
 
 
 async def build(cfg, stack, skills, warning=warn):
+    from .edit import edit_tools
+    from .hooks import install
     from .mcp_bridge import mcp_tools
+    from .project import Project
     from .shell import development_tools
     from .web import web_tools
 
     tools = local_tools(cfg["workspace"], skills)
+    tools.extend(edit_tools(cfg))
+    if cfg.get("_interactive") or cfg.get("_run_session"):
+        cfg["_project"] = Project(cfg)
+        await install(cfg, stack, warning)
     tools.extend(development_tools(cfg, stack))
     if cfg.get("web"):
         tools.extend(web_tools(cfg["web"]))
@@ -130,13 +137,21 @@ async def build(cfg, stack, skills, warning=warn):
             raise ValueError("Invalid draft directory")
         tools.extend(cocoa_tools(stack, destination / f"{uuid.uuid4().hex}.txt"))
     elif cfg.get("computer", {}).get("enabled") and not profile:
-        from .macos import app_tools, ax_tools, computer_tools
+        if cfg["computer"].get("native"):
+            from .mac_documents import document_tools
+            from .mac_native import native_tools
 
-        if cfg["computer"].get("local_apps", cfg.get("standalone", False)):
-            tools.extend(app_tools())
-            tools.extend(ax_tools())
-        if cfg["provider"] != "codex" and cfg.get("vision", False):
-            tools.extend(computer_tools(cfg["computer"]))
+            tools.extend(document_tools(cfg))
+            cfg["_grants"] = set()
+            tools.extend(native_tools(cfg["computer"], cfg.get("vision", False), cfg["_grants"]))
+        else:
+            from .macos import app_tools, ax_tools, computer_tools
+
+            if cfg["computer"].get("local_apps", cfg.get("standalone", False)):
+                tools.extend(app_tools())
+                tools.extend(ax_tools())
+            if cfg["provider"] != "codex" and cfg.get("vision", False):
+                tools.extend(computer_tools(cfg["computer"]))
     if profile and profile != "pad":
         from .desktop import desktop_tools
 
@@ -289,7 +304,16 @@ async def start(args):
             from .ax import capabilities, request_access
             from .shell import shell_tool
 
-            if args.request_ax:
+            native = cfg.get("computer", {}).get("native")
+            helper = None
+            if native:
+                from .mac_native import rpc
+                from .mac_native import status as helper_status
+
+                if args.request_ax:
+                    rpc({"op": "request-ax"})
+                helper = helper_status()
+            elif args.request_ax:
                 request_access()
                 warn(
                     "请为运行 Yoke 的终端授权。macOS 27 请查看“隐私与安全性 → 设备控制和数据访问”。授权后在同一终端重跑 yoke doctor。"
@@ -308,7 +332,8 @@ async def start(args):
                             k for k, v in cfg.get("mcp", {}).items() if not v.get("enabled", True)
                         ],
                         search=cfg.get("web", {}).get("provider"),
-                        computer=cfg.get("computer", {}).get("app"),
+                        computer="YokeControl" if native else cfg.get("computer", {}).get("app"),
+                        helper=helper,
                         standalone=cfg["standalone"],
                         macos=capabilities() if sys.platform == "darwin" else None,
                         shell="macOS Seatbelt" if shell_tool(cfg["workspace"]) else None,
@@ -325,10 +350,13 @@ async def start(args):
         async with AsyncExitStack() as stack:
             if args.command != "tools":
                 model = await connect(stack, cfg, auth, status, prefs)
+                cfg["_run_session"] = True
             tools, external = await build(cfg, stack, skills)
             if args.command == "tools":
                 for t in [*tools, *external]:
                     print(t.name, t.source, t.effect)
+                if cfg.get("agents", {}).get("enabled", True):
+                    print("parallel_agents builtin network")
                 print("clock_now builtin read")
                 return 0
             session = Session(

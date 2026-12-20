@@ -28,6 +28,7 @@ class Tool:
     handler: Callable
     source: str = "builtin"
     prepare: Callable | None = None
+    output_limit: int = 8192
 
     def spec(self):
         return dict(
@@ -96,8 +97,13 @@ async def authorize(session, tool, call, skip, meta):
         raise ToolError("denied", "Check unresolved writes before starting a new session")
     if session.verifier:
         session.verifier.before(name, args)
+    if hooks := getattr(session, "cfg", {}).get("_hooks"):
+        await hooks.emit("before_tool", name)
     resource = tool.prepare(**args) if tool.prepare else None
     ask = policy.needs_approval(tool, args) if policy else tool.effect != "read"
+    grant = policy.grant_key(tool, args, resource) if policy else None
+    if grant and grant in policy.grants:
+        ask = False
     session.emit("policy.decision", decision="ask" if ask else "allow", **meta)
     if ask:
         allowed = await session.approve(tool, args, resource)
@@ -108,14 +114,8 @@ async def authorize(session, tool, call, skip, meta):
             policy.check(name, tool)
         if tool.prepare and tool.prepare(**args) != resource:
             raise ToolError("denied", "Target changed")
-        if (
-            allowed == "session"
-            and policy
-            and tool.source == "builtin"
-            and name == "shell"
-            and policy.approval != "always"
-        ):
-            policy.grants.add(args["command"])
+        if allowed == "session" and grant:
+            policy.grants.add(grant)
     return args
 
 
@@ -126,6 +126,7 @@ async def dispatch(session, call, table, skip):
     meta = dict(name=name, call_id=cid, source=tool.source if tool else "unknown")
     session.emit("tool.request", **meta)
     begin, started = session.tick(), False
+    hooks = getattr(session, "cfg", {}).get("_hooks")
     try:
         args = await authorize(session, tool, call, skip, meta)
         try:
@@ -141,11 +142,11 @@ async def dispatch(session, call, table, skip):
         budget = session.cfg.get("tool_seconds", 15)
         if tool.source == "builtin" and name in ("shell", "shell_network", "pip_install"):
             budget = session.cfg.get("shell", {}).get("timeout", 120) + 5
+        if name == "parallel_agents" and tool.source == "builtin":
+            budget = 95
         async with asyncio.timeout(budget):
             data = await tool.handler(**args)
-        # A locally indexed skill is bounded at load time and returned only once.
-        skill = tool.source == "builtin" and name == "load_skill"
-        result, short = output(cid, dict(data, ok=True), limit=256 * 1024 if skill else 8192)
+        result, short = output(cid, dict(data, ok=True), limit=tool.output_limit)
         if session.verifier:
             session.verifier.record(name, args, data)
         if tool.source == "builtin" and data.get("exit_code") is not None:
@@ -153,9 +154,11 @@ async def dispatch(session, call, table, skip):
         session.emit("tool.end", status="ok", truncated=short, duration=session.tick() - begin, **meta)
         session.history.append(result)
         session.pending.pop(cid, None)
+        if hooks:
+            await hooks.emit("after_tool", name, "ok")
         return True
     except (asyncio.CancelledError, KeyboardInterrupt):
-        if started and tool.effect in ("input", "write"):
+        if cid in session.pending and started and tool.effect in ("input", "write"):
             session.uncertain.add(cid)
         raise
     except Exception as exc:
@@ -171,13 +174,27 @@ async def dispatch(session, call, table, skip):
         if code == "denied":
             session.emit("policy.decision", decision="deny", **meta)
         close_call(session, call, code, str(error))
+        if hooks:
+            await hooks.emit("tool_error", name[:128], code)
         if code == "missing_key":
             raise Stop(2, code)
         if code == "denied":
+            if str(error).startswith("Plugin ") or name in (
+                "edit_file",
+                "apply_patch",
+                "file_diff",
+                "rollback_file",
+            ):
+                raise Stop(3, f"denied · {error}")
             if started and name == "shell" and tool.source == "builtin":
                 raise Stop(3, f"{code} · {error}")
-            if started and name.startswith("computer_ax_") and tool.source == "builtin":
-                raise Stop(3, f"{code} · {error} · yoke doctor")
+            if (
+                name.startswith("computer_")
+                and tool
+                and tool.source == "builtin"
+                and str(error) != "Permission required or refused"
+            ):
+                raise Stop(3, f"denied · {error} · yoke doctor")
             raise Stop(3, code)
         if uncertain:
             session.uncertain.add(cid)

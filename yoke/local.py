@@ -119,6 +119,7 @@ def _workspace_target(
                     home / ".local/state/yoke/sessions",
                     home / ".config/yoke/chatgpt",
                     home / ".config/yoke/keys",
+                    home / ".local/state/yoke/memory",
                 ]
                 if name.casefold() in ("auth.json", "config.toml"):
                     private.extend(
@@ -352,5 +353,6 @@ def local_tools(root: Path, skills: SkillStore) -> list[Tool]:
             schema(name=str),
             "read",
             load_skill,
+            output_limit=256 * 1024,
         ),
     ]

@@ -127,6 +127,10 @@ class Terminal:
             self.progress("正在请求模型 · " + self.state["model"])
         elif kind == "model.response":
             self.progress("正在处理模型响应")
+        elif kind in ("agent.start", "agent.end"):
+            status = "开始" if kind == "agent.start" else "结束"
+            self.note(f"子任务 {row['agent']} · {status}")
+            self.progress("并行分析中")
         elif kind == "tool.request":
             self.progress("正在检查权限 · " + row["name"])
         elif kind == "tool.start":
@@ -156,17 +160,16 @@ class Terminal:
     async def approve(self, tool, args, target):
         self.decision = asyncio.get_running_loop().create_future()
         info = f"{tool.name}  ·  {tool.source}  ·  {tool.effect}"
-        if tool.name == "write_file" and tool.source == "builtin":
+        if tool.name in ("apply_patch", "edit_file", "rollback_file") and tool.source == "builtin":
+            info += "\n文件  " + dump(args["path"]) + "\n" + target["diff"]
+        elif tool.name == "write_file" and tool.source == "builtin":
             info += "\n新建  " + dump(args["path"]) + "\n内容  " + dump(args["text"])
         else:
             if target is not None:
                 info += "\n目标  " + dump(target)
             info += "\n参数  " + dump(args)
-        reusable = (
-            tool.name == "shell"
-            and tool.source == "builtin"
-            and self.session.policy.approval != "always"
-        )
+        key = self.session.policy.grant_key(tool, args, target)
+        reusable = "observe" if isinstance(key, tuple) else bool(key)
         self.state.update(approval=info, scroll=0, reusable=reusable)
         self.progress("等待批准")
         try:
@@ -304,7 +307,7 @@ class Terminal:
                 key = choices[self.state["selected"]][0]
                 text = key if self.panel == "slash" else f"/{self.panel} {key}"
             self.dismiss()
-            buffer.reset(append_to_history=not text.startswith("/provider "))
+            buffer.reset(append_to_history=not text.startswith(("/provider ", "/memory ")))
             if text:
                 if text.split()[0] in ROUTE_COMMANDS:
                     self.changing = True

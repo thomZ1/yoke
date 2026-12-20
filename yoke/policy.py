@@ -6,7 +6,16 @@ from .tools import ToolError
 def _plugin(tool):
     if tool.source != "builtin":
         return None
-    if tool.name in ("read_file", "write_file"):
+    if tool.name == "parallel_agents":
+        return "agents"
+    if tool.name in (
+        "read_file",
+        "write_file",
+        "edit_file",
+        "file_diff",
+        "apply_patch",
+        "rollback_file",
+    ):
         return "files"
     if tool.name in ("shell", "shell_network", "pip_install") or tool.name.startswith("process_"):
         return "shell"
@@ -34,7 +43,7 @@ class Policy:
         settings = session.cfg.get("terminal", {})
         if not isinstance(settings, dict):
             raise ValueError("Expected [terminal] configuration")
-        self.grants = set()
+        self.grants = session.cfg.get("_grants", set())
         self.approval = session.cfg.get("shell", {}).get("approval", "on-request")
         if self.approval not in ("always", "on-request", "auto"):
             raise ValueError("shell.approval must be always, on-request or auto")
@@ -66,8 +75,13 @@ class Policy:
     def toggle_plugin(self, name):
         if name not in self.plugins():
             raise ValueError("Unknown plugin")
+        if name == "computer":
+            self.revoke_observations()
         self.disabled_plugins.symmetric_difference_update({name})
         return name not in self.disabled_plugins
+
+    def revoke_observations(self):
+        self.grants.difference_update([key for key in self.grants if isinstance(key, tuple)])
 
     def toggle_server(self, name):
         if name not in self.servers():
@@ -81,6 +95,8 @@ class Policy:
             and self.session.cfg.get("_local_browser")
             and "computer" in self.disabled_plugins
         ):
+            return False
+        if tool.name == "parallel_agents" and "files" in self.disabled_plugins:
             return False
         if _plugin(tool) in self.disabled_plugins:
             return False
@@ -102,6 +118,13 @@ class Policy:
                 and tool.name in ("web_search", "web_fetch")
             )
         return tool.effect in ("read", "input", "write", "network", "screen")
+
+    def grant_key(self, tool, args, target):
+        if tool.source == "builtin":
+            if tool.name == "computer_window_observe" and isinstance(target, str) and target:
+                return ("observe", target)
+            if tool.name == "shell" and self.approval != "always":
+                return args["command"]
 
     def needs_approval(self, tool, args):
         if tool.source == "builtin":
@@ -128,6 +151,8 @@ class Policy:
 
     def check(self, name, tool):
         # A hidden name may still be in model history. Report denial, not a retryable typo.
+        if tool is None and self.session.cfg.get("_child"):
+            raise ToolError("denied", "Subagent tools are read-only")
         if tool is None:
             tool = next(
                 (t for t in (*self.session.tools, *self.session.external) if t.name == name), None
