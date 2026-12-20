@@ -105,6 +105,9 @@ async def test_recheck_before_each_model_request(project):
     await s.memory.request([])
     assert "ManualMarker" not in s.model.await_args.args[0][0]["content"]
     project.change(["recall", "on"])
+    await s.memory.request([])
+    refreshed = s.model.await_args.args[0][0]["content"]
+    assert "ManualMarker" in refreshed and "VersionMarker" not in refreshed
     path.unlink()
     assert not project.experience.recall("Orchid")
     path.symlink_to(project.path)
