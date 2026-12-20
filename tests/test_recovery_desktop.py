@@ -186,3 +186,28 @@ async def test_detached_text_editor_is_not_a_stable_target():
     write.assert_not_awaited()
     assert "transient_editor" in str(s.history) and "stale_frame" in str(s.history)
     assert not s.unresolved
+
+
+@pytest.mark.parametrize("text", ["Yoke5d82eb66", "你好Yoke6789", "e\u0301✨尾字66"])
+async def test_implicit_whole_field_check_waits_for_exact_text(text):
+    """A short read cannot confirm an edit. Observe again without repeating it."""
+    s, write = scenario(
+        [
+            call("before", **ARGS),
+            call("edit", "set_value", **ARGS, element_token=TOKEN, value=text),
+            call("short", **ARGS),
+            call("complete", **ARGS),
+            answer(),
+        ],
+        [
+            observation("s00000001", ""),
+            observation("s00000002", text[:-1]),
+            observation("s00000003", text),
+        ],
+    )
+    for tool in s.external:
+        tool.checks.apps = None
+    assert await s.turn("replace") == (0, "done")
+    write.assert_awaited_once_with(**ARGS, element_token=TOKEN, value=text)
+    reviewed = [c.kwargs for c in s.emit.call_args_list if c.args == ("tool.reviewed",)]
+    assert reviewed == [dict(call_id="edit", evidence="complete")]
