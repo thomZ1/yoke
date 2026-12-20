@@ -9,6 +9,18 @@ def _size(history, specs):
     return len(dump([history, specs]).encode())
 
 
+def _weight(history, size):
+    # Base64 bytes count toward the transport limit. Vision models consume image
+    # tokens instead, so use a planning allowance of up to 4096 per screenshot.
+    for item in history:
+        parts = item.get("output")
+        if isinstance(parts, list):
+            for part in parts:
+                if part.get("type") == "input_image":
+                    size -= max(0, len(part["image_url"]) - 4096 * 3)
+    return size
+
+
 def _excerpt(item):
     """Keep evidence as plain text. Never reproduce a callable item or image."""
     kind = item.get("type")
@@ -111,7 +123,7 @@ class Context:
         size = _size(history, [tool.spec() for tool in tools])
         return dict(
             bytes=size,
-            estimated_tokens=(size + 2) // 3,
+            estimated_tokens=(_weight(history, size) + 2) // 3,
             window_tokens=self.window,
             items=len(history),
             compactions=self.compactions,
@@ -145,7 +157,7 @@ class Context:
             if not old:
                 continue
             tail = active + history[cut:]
-            base = _size(head + tail, specs)
+            base = _weight(head + tail, _size(head + tail, specs))
             if base > target and cut != cuts[-1]:
                 continue
             budget = max(128, min(4000, target - base))
@@ -166,11 +178,16 @@ class Context:
 
     async def request(self, specs):
         session = self.session
-        size = _size(request_history(session), specs)
-        if size > session.cfg.get("context_bytes", 12_000_000):
+        history = request_history(session)
+        size = _size(history, specs)
+        limit = session.cfg.get("context_bytes", 12_000_000)
+        if self.auto and (
+            size >= limit * self.threshold or _weight(history, size) >= self.window * self.threshold * 3
+        ):
+            if await self.compact(specs):
+                size = _size(request_history(session), specs)
+        if size > limit:
             raise Stop(5, "context_limit")
-        if self.auto and size >= self.window * self.threshold * 3:
-            await self.compact(specs)
         try:
             return await session.model(request_history(session), specs)
         except Stop as error:
