@@ -42,7 +42,7 @@ def test_project_open_only_visible_files(tmp_path, monkeypatch):
     doc = root / "read.txt"
     doc.write_text("fixture")
     (root / "link.txt").symlink_to(doc)
-    (tool,) = document_tools(dict(workspace=root, computer=dict(apps=["TextEdit", "Finder"])))
+    tool, *_ = document_tools(dict(workspace=root, computer=dict(apps=["TextEdit", "Finder"])))
     assert tool.prepare("Finder", ".")["path"] == str(root.resolve())
     assert tool.prepare("TextEdit", "read.txt")["path"] == str(doc.resolve())
     for app, path in [
