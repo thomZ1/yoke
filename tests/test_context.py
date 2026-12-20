@@ -154,5 +154,4 @@ async def test_image_payload_is_not_base64_text_but_still_counts_for_transport(m
     assert stats["bytes"] > 700000
     assert stats["estimated_tokens"] < 20000
     session.cfg["context_bytes"] = 100000
-    session.memory.auto = False
     assert (await session.turn("again"))[1] == "context_limit"

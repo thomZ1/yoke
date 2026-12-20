@@ -181,13 +181,12 @@ class Context:
         history = request_history(session)
         size = _size(history, specs)
         limit = session.cfg.get("context_bytes", 12_000_000)
+        if size > limit:
+            raise Stop(5, "context_limit")
         if self.auto and (
             size >= limit * self.threshold or _weight(history, size) >= self.window * self.threshold * 3
         ):
-            if await self.compact(specs):
-                size = _size(request_history(session), specs)
-        if size > limit:
-            raise Stop(5, "context_limit")
+            await self.compact(specs)
         try:
             return await session.model(request_history(session), specs)
         except Stop as error:
