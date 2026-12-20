@@ -287,6 +287,8 @@ async def start(args):
         if args.json or not sys.stdin.isatty():
             return False
         note = " (may send screenshot to model)" if tool.effect in ("screen", "input") else ""
+        if tool.name == "mcp__computer-use__hotkey":
+            note += " (may request macOS Automation permission)"
         return await prompt(f"{tool.name}{note} {dump(params)} {dump(resource)} [y/N] ") == "y"
 
     while True:
@@ -296,9 +298,16 @@ async def start(args):
         skills = SkillStore([Path(p).expanduser() for p in roots], warn, cfg.get("_skill_filters"))
         if args.command == "doctor":
             from .ax import capabilities, request_access
+            from .imports import desktop_mcp
             from .shell import shell_tool
 
-            native = cfg.get("computer", {}).get("native")
+            computer = cfg.get("computer", {})
+            native = computer.get("enabled") and computer.get("native")
+            backend = "YokeControl2" if native else computer.get("app")
+            if desktop_mcp(cfg):
+                backend = "computer-use MCP"
+                if args.request_ax:
+                    warn("请为外部电脑控制驱动单独授权。")
             helper = None
             if native:
                 from .mac_native import rpc
@@ -307,7 +316,7 @@ async def start(args):
                 if args.request_ax:
                     rpc({"op": "request-ax"})
                 helper = helper_status()
-            elif args.request_ax:
+            elif args.request_ax and not desktop_mcp(cfg):
                 request_access()
                 warn(
                     "请为运行 Yoke 的终端授权。macOS 27 请查看“隐私与安全性 → 设备控制和数据访问”。授权后在同一终端重跑 yoke doctor。"
@@ -326,7 +335,7 @@ async def start(args):
                             k for k, v in cfg.get("mcp", {}).items() if not v.get("enabled", True)
                         ],
                         search=cfg.get("web", {}).get("provider"),
-                        computer="YokeControl2" if native else cfg.get("computer", {}).get("app"),
+                        computer=backend,
                         helper=helper,
                         standalone=cfg["standalone"],
                         macos=capabilities() if sys.platform == "darwin" else None,

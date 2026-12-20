@@ -21,7 +21,7 @@ COMMANDS = {
     "memory": "查看当前项目记忆 · add 内容 / clear",
     "fork": "从当前对话创建命名分支",
     "hooks": "查看或切换外部插件",
-    "computer": "原生电脑控制与观察授权",
+    "computer": "电脑控制与授权",
     "compact": "整理历史，保留近期步骤",
     "new": "开始空白对话",
     "help": "键盘与操作说明",
@@ -107,10 +107,10 @@ def computer_status(cfg, visible):
         backends.append("隔离 Chrome" if cfg.get("_local_browser") else "浏览器 MCP")
     if "mcp__playwright__browser_navigate" in visible:
         backends.append("Playwright MCP")
-    if "mcp__computer-use__list_apps" in visible:
+    if any(name.startswith("mcp__computer-use__") for name in visible):
         backends.append("computer-use MCP")
     info = "\n电脑控制 · " + (" / ".join(backends) or "当前不可用")
-    if cfg.get("computer", {}).get("native"):
+    if cfg.get("computer", {}).get("enabled") and cfg["computer"].get("native"):
         info += "\nHelper 权限 · /computer 查看"
     elif cfg.get("computer", {}).get("enabled"):
         caps = capabilities()

@@ -99,6 +99,13 @@ class _Server:
     def __init__(self, name, config, warn):
         self.name = name
         self.warn = warn
+        if "allowed_apps" in config:
+            raise _StartupError("use allowed_apps in [mcp_servers.computer-use] only")
+        self.scope = None
+        if name == "computer-use" and config.get("_apps"):
+            from .desktop_mcp import WindowScope
+
+            self.scope = WindowScope(config["_apps"])
         self.allowed = set(_strings(config, "tools"))
         self.discover = config.get("_discover")
         if not isinstance(self.discover, Discover):
@@ -171,13 +178,17 @@ class _Server:
             except (SchemaError, ValueError):
                 self.warn(f"MCP {self.name}: incompatible schema for {item.name!r}")
                 continue
-            self.tools.append(self.bind(item, generation))
+            tool = self.bind(item, generation)
+            if self.scope:
+                tool = self.scope.restrict(item.name, tool)
+            if tool:
+                self.tools.append(tool)
         self.loaded = generation
 
     def bind(self, item, generation):
         name = re.sub(r"[^a-zA-Z0-9_-]", "_", f"mcp__{self.name}__{item.name}")[:64]
         effect = "read" if item.name in self.read else "unknown"
-        if self.discover or item.name in self.ask:
+        if self.name == "computer-use" or self.discover or item.name in self.ask:
             effect = "input"
         terminal = effect != "read"
 
@@ -202,6 +213,8 @@ class _Server:
             effect,
             call,
             source=f"mcp:{self.name}",
+            # A window's accessibility tree can exceed the default text budget.
+            output_limit=32768 if self.name == "computer-use" else 8192,
         )
 
 

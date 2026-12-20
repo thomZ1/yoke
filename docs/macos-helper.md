@@ -43,7 +43,6 @@ title_only = ["System Settings"]
 | computer_apps | 列出配置的应用及其运行状态，并直接查询 Helper 三项权限。无需打开系统设置。 |
 | computer_launch | 启动或激活允许的应用。 |
 | computer_open_item | Finder 打开工作区目录（根目录用 .），TextEdit 打开已存在的普通 .txt 文件，最大 128 KiB。禁止隐藏路径和链接。打开后重新列出窗口核对目标。 |
-| computer_name_new_folder | 仅限用 Finder 打开工作区目录后新增的唯一可见空文件夹。单独核准源、目标和目录身份。通过 macOS 文件系统排他改名，随后在 Finder 显示并再次核对。 |
 | computer_windows | 查看指定应用屏幕上可见的窗口 ID 和几何范围，不返回标题或图像。 |
 | computer_window_observe | 传入应用名、窗口 ID 和 visual 开关。默认建议使用 false，仅检查 AX 控件。需要坐标操作时使用 true。每帧返回一次性的 frame_id。 |
 | computer_window_act | 使用 focus 激活窗口。press、fill 使用控件 ref，fill 会替换整个控件值。key 使用 cmd+s、cmd+shift+n、return 等组合。type 输入可打印文本。click、double_click、right_click、drag、scroll 需要截图，坐标相对于返回图像左上角，滚动量使用 end_y，正数向上。 |
@@ -65,6 +64,6 @@ System Settings 仅可打开和观察，不允许窗口动作。观察结果附�
 
 ## Finder 改名和 TextEdit 保存
 
-- 用“请在 Finder 中打开当前工作区，新建文件夹并命名为 Review”测试。YokeControl2 负责窗口和新建快捷键。电脑控制和文件工具均开启时可以使用 computer_name_new_folder，避免在模型思考和审批期间维持行内编辑焦点。审批框会显示源、目标和目录。该工具只能识别打开后出现的新增项，无法判断创建者，目录有其他人同时使用时务必核对。
+- Finder 的专用文件系统改名工具已移除。用 [Cua Driver](16-desktop-mcp.md) 观察名称控件，再按通用的值设置动作改名。多窗口时新建快捷键可能失败。
 - 该操作使用 macOS renameatx_np 的排他选项。目标存在、旧目录移入、目录非空、软链接和多个新增可见条目均应停止。确认前后检查目录身份，显示结果一秒后再复核。目录项的检查与重命名无法组成单一原子操作。遇到 unknown_effect 先查看实际磁盘，禁止自动重试。任意已有文件夹的纯按键改名仍可能受焦点影响。
 - TextEdit 请使用现有的工作区 .txt 文件。通过无图 AX 帧执行 fill，审批 Cmd+S，再验证原路径内容。关闭后需要重新列举窗口。观察授权绑定窗口，重开后需要再次批准。系统可能自动保存，不能仅凭窗口标题推断落盘。

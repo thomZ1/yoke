@@ -27,10 +27,22 @@ async def manage(ui, name, args):
         await hooks.toggle(args[0])
         ui.note(f"{args[0]} · " + ("ON" if args[0] in hooks.active else "OFF"))
     elif name == "computer":
+        from .imports import desktop_mcp
+
+        if desktop_mcp(s.cfg):
+            if args == ["revoke"]:
+                s.policy.disabled_mcp.add("computer-use")
+                return ui.note("本会话已禁用 computer-use MCP · 未修改系统授权")
+            count = sum(t.source == "mcp:computer-use" for t in s.policy.visible_tools())
+            return ui.note(
+                f"computer-use MCP · {count} 个可用工具 · 逐次审批 · 应用权限由驱动管理\n"
+                "/computer revoke 禁用 · /mcp computer-use 切换 · /plugins 查看电脑控制"
+            )
         if args == ["revoke"]:
             s.policy.revoke_observations()
             return ui.note("已撤销本会话的持续观察授权")
-        if not s.cfg.get("computer", {}).get("native"):
+        computer = s.cfg.get("computer", {})
+        if not (computer.get("enabled") and computer.get("native")):
             return ui.note("未启用原生 Helper · /status 查看现有工具")
         import asyncio
 

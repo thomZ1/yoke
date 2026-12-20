@@ -4,6 +4,8 @@ from .tools import ToolError
 
 
 def _plugin(tool):
+    if tool.source == "mcp:computer-use":
+        return "computer"
     if tool.source != "builtin":
         return None
     if tool.name == "parallel_agents":
@@ -63,7 +65,7 @@ class Policy:
         self.sandbox = value
 
     def plugins(self):
-        groups = {_plugin(t) for t in self.session.tools}
+        groups = {_plugin(t) for t in (*self.session.tools, *getattr(self.session, "external", ()))}
         return {name: name not in self.disabled_plugins for name in sorted(groups - {None})}
 
     def servers(self):
@@ -96,10 +98,7 @@ class Policy:
             and "computer" in self.disabled_plugins
         ):
             return False
-        if (
-            tool.name in ("parallel_agents", "computer_name_new_folder")
-            and "files" in self.disabled_plugins
-        ):
+        if tool.name == "parallel_agents" and "files" in self.disabled_plugins:
             return False
         if _plugin(tool) in self.disabled_plugins:
             return False
