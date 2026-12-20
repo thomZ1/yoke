@@ -157,14 +157,14 @@ async def manage(args):
         warn("Manage plan usage in ChatGPT settings.")
     elif args.command == "models":
         from .commands import models
-        from .runtime import route_config
+        from .config import requested_provider, route_config
 
         cfg = route_config(args)
-        name = args.provider or cfg.get("provider") or cfg.get("default_provider")
+        name = requested_provider(args, cfg)
         if name not in (None, "chatgpt", "codex") and (args.provider or not cfg["standalone"]):
             from .provider_admin import list_models
 
-            print(dump(await list_models(cfg, "openai" if name == "responses" else name)))
+            print(dump(await list_models(cfg, name)))
             return 0
         if cfg["standalone"] or name == "codex":
             print(dump([dict(route=route, source=source) for route, source in models(cfg)]))
@@ -432,7 +432,7 @@ Use an environment variable name only. The check makes two billable API requests
             sub.add_argument("action", choices=["list"])
     try:
         argv = sys.argv[1:] or ["chat"]
-        if argv[0] in ("--standalone", "--effort", "--provider", "--model"):
+        if argv[0] in ("--config", "--standalone", "--effort", "--provider", "--model"):
             argv = ["chat", *argv]
         return asyncio.run(start(parser.parse_args(argv)))
     except KeyboardInterrupt:

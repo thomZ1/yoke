@@ -10,15 +10,17 @@ from pathlib import Path
 
 from .auth import Auth
 from .cli import Events, open_session
+from .config import config_path, home
+from .config import restore_route as restore_route
 from .local import SkillStore
-from .runtime import configure, connect, route_config
+from .runtime import configure, connect
 
 
 def settings_path(args):
-    config = args.config or Path.home() / ".config/yoke/config.toml"
+    config = config_path(args.config)
     scope = f"{args.workspace.resolve()}\n{config.resolve()}"
     name = hashlib.sha256(scope.encode()).hexdigest()[:24] + ".json"
-    return Path.home() / ".config/yoke/terminal" / name
+    return home() / "terminal" / name
 
 
 def preferences(session, detail, *, include_route=False):
@@ -40,24 +42,6 @@ def preferences(session, detail, *, include_route=False):
             standalone=cfg["standalone"],
         )
     return result
-
-
-def restore_route(args, saved):
-    """Apply a saved selection before opening the provider. Keep standalone isolated."""
-    if not saved:
-        return
-    cfg = route_config(args)
-    provider = saved.get("provider")
-    if cfg["standalone"] != saved.get("standalone") or args.provider not in (None, provider):
-        return
-    if provider not in ("chatgpt", "codex", "deepseek", "openai") and provider not in cfg.get(
-        "providers", {}
-    ):
-        return
-    args.provider = provider
-    args.model = args.model or saved.get("model")
-    if args.model == saved.get("model") and not getattr(args, "effort", None):
-        args.effort = saved.get("effort")
 
 
 def save_settings(args, values):
@@ -98,8 +82,7 @@ class Route:
         ui = self.ui
         path = settings_path(self.args)
         saved = json.loads(path.read_text()) if not ui.session and path.exists() else {}
-        restore_route(self.args, saved.get("route"))
-        cfg, status, prefs = configure(self.args, auth, ui.warn)
+        cfg, status, prefs = configure(self.args, auth, ui.warn, saved_route=saved.get("route"))
         cfg["_interactive"] = True
         previous = preferences(ui.session, ui.state["detail"]) if ui.session else None
         load_settings(cfg, saved, previous)

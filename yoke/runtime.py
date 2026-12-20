@@ -7,8 +7,10 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .codex import preferences
+from .config import configuration as configuration
+from .config import requested_provider, restore_route, route_config
 from .effort import effort_value
-from .imports import apply_imports, configure_mcp, default_desktop, desktop_mcp, local_devices
+from .imports import apply_imports, default_desktop, desktop_mcp, local_devices
 from .providers import api_model, choose_provider
 
 
@@ -41,40 +43,16 @@ async def select_model(model, requested, prefs, cfg):
         print(f"ChatGPT plan · {slug}", file=sys.stderr)
 
 
-def configuration(path=None):
-    if path is None:
-        path = Path.home() / ".config/yoke/config.toml"
-        if not path.exists():
-            return {}
-    return tomllib.loads(path.read_text())
-
-
-def route_config(args):
-    """Resolve model options without opening credentials, adapters or network connections."""
-    cfg = configuration(getattr(args, "config", None))
-    configure_mcp(cfg)
-    standalone = getattr(args, "standalone", False) or cfg.get("standalone", False)
-    if not isinstance(standalone, bool):
-        raise ValueError("standalone must be a boolean")
-    cfg["standalone"] = standalone
-    if not standalone:
-        return cfg
-    local = cfg.setdefault("providers", {}).setdefault("local", {})
-    local.setdefault("base_url", "http://127.0.0.1:8080/v1")
-    local.setdefault("protocol", "chat_completions")
-    local.setdefault("model", os.getenv("YOKE_MODEL") or "default_model")
-    return cfg
-
-
-def configure(args, auth, warn):
+def configure(args, auth, warn, *, saved_route=None):
     cfg = route_config(args)
+    restore_route(args, saved_route, cfg)
     auto = args.config is None and getattr(args, "command", None) in {
         "chat",
         "doctor",
         "skills",
         "tools",
     }
-    requested = args.provider or cfg.get("provider") or cfg.get("default_provider")
+    requested = requested_provider(args, cfg)
     cfg["profile"] = args.desktop
     computer = cfg.get("computer", {})
     if auto or computer.get("native") or computer.get("driver") == "cua":
