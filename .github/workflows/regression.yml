@@ -12,9 +12,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
+      - name: Use the Homebrew runtime supported by Seatbelt
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          if ! test -x /opt/homebrew/opt/python@3.12/bin/python3.12; then
+            brew install python@3.12
+          fi
+          /opt/homebrew/opt/python@3.12/bin/python3.12 -m venv "$RUNNER_TEMP/yoke-env"
+          echo "$RUNNER_TEMP/yoke-env/bin" >> "$GITHUB_PATH"
       - name: Install test dependencies
         run: |
           python -m pip install -e '.[test]' ruff==0.14.10
@@ -30,6 +36,8 @@ jobs:
             BASE=$(git rev-parse HEAD^)
           fi
           python scripts/regression.py --base "$BASE"
+      - name: Record Shell preflight measurements
+        run: python -m scripts.shell_baseline > reports/shell.json
       - name: Check sources and feature catalogue
         if: always()
         run: |

@@ -40,7 +40,8 @@ def compare(nodes, base):
         added=sorted(nodes.keys() - base.keys()),
         removed=sorted(base.keys() - nodes.keys()),
         selection_changed=sorted(
-            key for key in nodes.keys() & base.keys()
+            key
+            for key in nodes.keys() & base.keys()
             if (nodes[key] == "deselected") != (base[key] == "deselected")
         ),
     )
@@ -54,9 +55,18 @@ def baseline(ref, expression):
         with tarfile.open(archive) as tar:
             tar.extractall(root / "repo", filter="data")
         subprocess.run(
-            [sys.executable, str(Path(__file__).resolve()), "--collect", "-m", expression,
-             "--output", str(root / "results")],
-            cwd=root / "repo", stdout=subprocess.DEVNULL, check=True,
+            [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "--collect",
+                "-m",
+                expression,
+                "--output",
+                str(root / "results"),
+            ],
+            cwd=root / "repo",
+            stdout=subprocess.DEVNULL,
+            check=True,
         )
         return json.loads((root / "results/nodes.json").read_text())["nodes"]
 
@@ -74,13 +84,19 @@ def main():
     flags = ["--collect-only"] if args.collect else ["--junitxml", str(args.output / "pytest.xml")]
     code = pytest.main(["-q", "-rs", "--tb=short", "-m", args.m, *flags], plugins=[results])
     data = dict(
-        commit=None if args.collect else subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], text=True
-        ).strip(),
-        python=platform.python_version(), platform=sys.platform, pytest=pytest.__version__,
-        expression=args.m, exit_code=int(code), nodes=results.nodes,
-        counts=Counter(results.nodes.values()), subtests=results.subtests,
-        base=args.base, changes=None,
+        commit=None
+        if args.collect
+        else subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        python=platform.python_version(),
+        platform=sys.platform,
+        pytest=pytest.__version__,
+        expression=args.m,
+        exit_code=int(code),
+        nodes=results.nodes,
+        counts=Counter(results.nodes.values()),
+        subtests=results.subtests,
+        base=args.base,
+        changes=None,
     )
     path = args.output / "nodes.json"
     path.write_text(json.dumps(data, indent=2, sort_keys=True))
