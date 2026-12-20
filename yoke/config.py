@@ -33,7 +33,7 @@ def _validate(cfg):
     for field in ("provider", "default_provider"):
         if field in cfg and (not isinstance(cfg[field], str) or not cfg[field].strip()):
             raise ValueError(f"Expected a nonempty {field}")
-    for key in ("providers", "web", "terminal", "context", "mcp", "mcp_servers"):
+    for key in ("providers", "web", "terminal", "context", "mcp", "mcp_servers", "memory"):
         if key in cfg and not isinstance(cfg[key], dict):
             raise ValueError(f"Expected [{key}] table")
     for key in ("providers", "mcp", "mcp_servers"):
@@ -42,6 +42,7 @@ def _validate(cfg):
                 raise ValueError(f"Expected [{key}.{name}] table")
             if key != "providers":
                 _check_flags(f"{key}.{name}", entry, "required", "enabled")
+    _check_flags("memory", cfg.get("memory", {}), "recall")
     _check_flags("web", cfg.get("web", {}), "enabled", "fetch_original")
 
 

@@ -11,12 +11,8 @@ import unicodedata
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-_SECRET = re.compile(
-    r"(?i)(?:password|passwd|pwd|secret|token|api[_ -]?key|authorization|密码|密钥)"
-    r"""["']?\s*[:=：]\s*\S|\bbearer\s+\S|-----BEGIN [^-]*PRIVATE KEY-----"""
-    r"|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|AIza)[\w-]{6,}"
-    r"|://[^/\s:]+:[^/\s]+@|\beyJ[\w-]+\.[\w-]+\.[\w-]+"
-)
+from .memory_guard import Guard, digest, file_source
+
 _USAGE = "用法：propose 来源 内容 · confirm ID [有效天数] · list · forget ID · search 关键词"
 
 
@@ -44,7 +40,9 @@ def _check(path, directory=False):
 
 
 class Experience:
-    def __init__(self, workspace):
+    def __init__(self, workspace, guard=None):
+        self.root = Path(workspace).resolve()
+        self.guard = guard or Guard()
         key = hashlib.sha256(os.fsencode(Path(workspace).resolve())).hexdigest()
         self.path = Path.home() / ".local/state/yoke/memory" / (key + ".sqlite3")
 
@@ -70,9 +68,12 @@ class Experience:
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)) as db, db:
             db.row_factory = sqlite3.Row
             if create:
+                db.execute("BEGIN IMMEDIATE")
                 db.execute("""CREATE TABLE IF NOT EXISTS experience (
                     id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL,
-                    content TEXT NOT NULL, expires REAL)""")
+                    content TEXT NOT NULL, expires REAL, bindings TEXT)""")
+                if "bindings" not in {r[1] for r in db.execute("PRAGMA table_info(experience)")}:
+                    db.execute("ALTER TABLE experience ADD COLUMN bindings TEXT")
             yield db
 
     def _find(self, query, active=False):
@@ -96,11 +97,38 @@ class Experience:
                     matches.append((score, row["id"], row))
         return [row for _, _, row in sorted(matches, reverse=True)]
 
-    def recall(self, query):
+    def issue(self, row, tree=None):
+        if self.guard.sensitive(row["source"] + " " + row["content"]):
+            return "疑似凭据"
+        raw = row["bindings"] if "bindings" in row.keys() else None
+        if raw is None:
+            if file_source(row["source"], self.root) is not None or re.fullmatch(
+                "[0-9a-f]{12}", row["source"]
+            ):
+                return "旧来源未核验"
+            return None
+        try:
+            files = json.loads(raw)
+            source = file_source(row["source"], self.root)
+            if not isinstance(files, dict) or (source is not None and source not in files):
+                return "来源未核验"
+            for name, expected in files.items():
+                if digest(self.root, name) != expected or (tree and digest(tree, name) != expected):
+                    return "来源已变化"
+        except ValueError:
+            return "来源不可核验"
+        return None
+
+    def audit(self):
+        return [f"#{row['id']} {reason}" for row in self._find("") if (reason := self.issue(row))]
+
+    def recall(self, query, tree=None):
         if not isinstance(query, str) or not query.strip():
             return []
         result = []
         for row in self._find(query.strip(), active=True):
+            if self.issue(row, tree):
+                continue
             item = {key: row[key] for key in ("id", "source", "content")}
             if len(json.dumps(result + [item], ensure_ascii=False).encode()) <= 2048:
                 result.append(item)
@@ -108,7 +136,7 @@ class Experience:
                     break
         return result
 
-    def change(self, args):
+    def change(self, args, *, verified=None):
         if (
             not isinstance(args, list)
             or not args
@@ -116,12 +144,14 @@ class Experience:
         ):
             raise ValueError(_USAGE)
         cmd, *parts = [arg.strip() for arg in args]
-        if _SECRET.search(" ".join(parts)):
-            raise ValueError("请勿输入凭据")
+        self.guard.require_safe(" ".join(parts))
         if (cmd == "list" and not parts) or (cmd == "search" and parts):
             lines = []
             now = time.time()
             for row in self._find(" ".join(parts)):
+                if reason := self.issue(row):
+                    lines.append(f"#{row['id']} {reason} · 已隔离")
+                    continue
                 expires = row["expires"]
                 status = "候选" if expires is None else ("已确认" if expires > now else "已过期")
                 lines.append(f"#{row['id']} {status} 来源：{row['source']} · {row['content']}")
@@ -137,9 +167,17 @@ class Experience:
                 > 2048
             ):
                 raise ValueError("候选超出 2048 字节，请精简内容")
+            files = {}
+            if verified is not None:
+                files = verified
+                if not files or any(digest(self.root, k) != v for k, v in files.items()):
+                    raise ValueError("验证后来源已变化，请重新验证")
+            elif (name := file_source(source, self.root)) is not None:
+                files[name] = digest(self.root, name)
             with self._open(create=True) as db:
                 ident = db.execute(
-                    "INSERT INTO experience(source, content) VALUES (?, ?)", (source, content)
+                    "INSERT INTO experience(source, content, bindings) VALUES (?, ?, ?)",
+                    (source, content, json.dumps(files)),
                 ).lastrowid
             return f"已提交候选 #{ident} 来源：{source}"
         if not ((cmd == "confirm" and len(parts) in (1, 2)) or (cmd == "forget" and len(parts) == 1)):
@@ -151,13 +189,15 @@ class Experience:
             if db is None:
                 raise ValueError("经验不存在")
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT source FROM experience WHERE id=?", (ident,)).fetchone()
+            row = db.execute("SELECT * FROM experience WHERE id=?", (ident,)).fetchone()
             if row is None:
                 raise ValueError("经验不存在")
             label = f"#{ident} 来源：{row['source']}"
             if cmd == "forget":
                 db.execute("DELETE FROM experience WHERE id=?", (ident,))
-                return f"已忘记 {label}"
+                return f"已忘记 #{ident}"
+            if reason := self.issue(row):
+                raise ValueError(reason + "，请核对后重新提交候选")
             days = int(parts[1]) if len(parts) == 2 else 30
             if days > 3650:
                 raise ValueError("有效天数应在 1–3650 之间")

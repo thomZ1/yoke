@@ -178,6 +178,8 @@ class Context:
 
     async def request(self, specs):
         session = self.session
+        if session.project or session.cfg.get("_verified_memory"):
+            session.refresh_memory()
         history = request_history(session)
         size = _size(history, specs)
         limit = session.cfg.get("context_bytes", 12_000_000)
@@ -193,4 +195,5 @@ class Context:
             if error.reason != "context_overflow" or not self.auto or not await self.compact(specs):
                 raise
             session.emit("context.retry")
+            session.refresh_memory()
             return await session.model(request_history(session), specs)
