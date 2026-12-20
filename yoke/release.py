@@ -5,7 +5,7 @@ import re
 from datetime import datetime
 from urllib.parse import urlsplit
 
-from .core import ToolError
+from .tools import ToolError
 
 ROW = re.compile(
     r"v?(\d+\.\d+\.\d+)[ \t]+(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))"

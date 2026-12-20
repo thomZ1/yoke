@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlsplit
 
-from .core import Tool, ToolError, schema
+from .tools import Tool, ToolError, schema
 
 
 class Text(HTMLParser):

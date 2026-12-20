@@ -9,8 +9,7 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 
 from .auth import Auth
-from .cli import Events, build, verifier_for
-from .core import Session
+from .cli import Events, open_session
 from .local import SkillStore
 from .runtime import configure, connect, route_config
 
@@ -104,26 +103,15 @@ class Route:
         cfg["_interactive"] = True
         previous = preferences(ui.session, ui.state["detail"]) if ui.session else None
         load_settings(cfg, saved, previous)
-        roots = cfg.get("skill_roots", ["~/.config/yoke/skills"])
-        skills = SkillStore([Path(p).expanduser() for p in roots], ui.warn, cfg.get("_skill_filters"))
-        if self.args.skill and self.args.skill not in skills.index():
-            raise ValueError("Skill unavailable")
+        skills = SkillStore.from_config(cfg, ui.warn)
         async with AsyncExitStack() as stack:
             ui.progress("正在连接模型 · " + cfg["provider"])
             model = await connect(stack, cfg, auth, status, prefs)
             if hasattr(model, "progress"):
                 model.progress = ui.progress
             ui.progress("正在加载工具与 MCP")
-            tools, external = await build(cfg, stack, skills, ui.warn)
-            session = Session(
-                cfg,
-                model,
-                tools,
-                skills,
-                Events(False, ui.observe, ui.warn),
-                ui.approve,
-                external=external,
-                verifier=verifier_for(cfg, external),
+            session = await open_session(
+                cfg, stack, skills, model, Events(False, ui.observe, ui.warn), ui.approve, ui.warn
             )
             if ui.session and ui.session.task and cfg.get("session"):
                 if (ui.session.cfg["provider"], ui.session.cfg.get("route_id")) != (

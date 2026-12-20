@@ -12,7 +12,7 @@ from prompt_toolkit.layout.processors import AfterInput, ConditionalProcessor
 from prompt_toolkit.widgets import TextArea
 
 from . import commands, view
-from .core import Stop, dump
+from .tools import Stop, dump
 from .workbench import Route
 
 ROUTE_COMMANDS = ("/provider", "/model", "/models", "/new", "/clear")

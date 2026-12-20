@@ -14,7 +14,7 @@ from typing import BinaryIO
 
 import yaml
 
-from .core import Tool, ToolError, schema
+from .tools import Tool, ToolError, schema
 
 _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _REGULAR_READ = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
@@ -200,6 +200,14 @@ def _skill_description(raw: bytes, name: str) -> str:
 
 
 class SkillStore:
+    @classmethod
+    def from_config(cls, cfg, warn):
+        roots = cfg.get("skill_roots", ["~/.config/yoke/skills"])
+        store = cls([Path(p).expanduser() for p in roots], warn, cfg.get("_skill_filters"))
+        if cfg.get("skill") and cfg["skill"] not in store.index():
+            raise ValueError("Skill unavailable")
+        return store
+
     def __init__(
         self, roots: list[Path], warn: Callable[[str], None], filters: dict[Path, set[str]] | None = None
     ):

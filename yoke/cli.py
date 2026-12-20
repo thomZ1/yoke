@@ -122,7 +122,7 @@ async def build(cfg, stack, skills, warning=warn):
 
     tools = local_tools(cfg["workspace"], skills)
     tools.extend(edit_tools(cfg))
-    if cfg.get("_interactive") or cfg.get("_run_session"):
+    if cfg.get("_run_session"):
         cfg["_project"] = Project(cfg)
         await install(cfg, stack, warning)
     tools.extend(development_tools(cfg, stack))
@@ -195,6 +195,22 @@ def verifier_for(cfg, external):
     from .release import Release
 
     return Release(cfg["zone"], bool(cfg["profile"]))
+
+
+async def open_session(cfg, stack, skills, model, events, approve, warning=warn):
+    """Both terminal frontends own one lifetime for tools, hooks and the model."""
+    cfg["_run_session"] = True
+    tools, external = await build(cfg, stack, skills, warning)
+    return Session(
+        cfg,
+        model,
+        tools,
+        skills,
+        events,
+        approve,
+        external=external,
+        verifier=verifier_for(cfg, external),
+    )
 
 
 async def interact(session, args):
@@ -295,8 +311,7 @@ async def start(args):
         auth = Auth()
         cfg, status, prefs = configure(args, auth, warn)
         cfg["_desktop_noninteractive"] = args.json or not sys.stdin.isatty()
-        roots = cfg.get("skill_roots", ["~/.config/yoke/skills"])
-        skills = SkillStore([Path(p).expanduser() for p in roots], warn, cfg.get("_skill_filters"))
+        skills = SkillStore.from_config(cfg, warn)
         if args.command == "doctor":
             from .ax import capabilities, request_access
             from .imports import desktop_mcp
@@ -339,30 +354,17 @@ async def start(args):
         if args.command == "skills":
             print(dump(skills.index()))
             return 0
-        if args.skill and args.skill not in skills.index():
-            raise ValueError("Skill unavailable")
         async with AsyncExitStack() as stack:
-            if args.command != "tools":
-                model = await connect(stack, cfg, auth, status, prefs)
-                cfg["_run_session"] = True
-            tools, external = await build(cfg, stack, skills)
             if args.command == "tools":
+                tools, external = await build(cfg, stack, skills)
                 for t in [*tools, *external]:
                     print(t.name, t.source, t.effect)
                 if cfg.get("agents", {}).get("enabled", True):
                     print("parallel_agents builtin network")
                 print("clock_now builtin read")
                 return 0
-            session = Session(
-                cfg,
-                model,
-                tools,
-                skills,
-                Events(args.json),
-                approve,
-                external=external,
-                verifier=verifier_for(cfg, external),
-            )
+            model = await connect(stack, cfg, auth, status, prefs)
+            session = await open_session(cfg, stack, skills, model, Events(args.json), approve)
             code = await interact(session, args)
             if code is not None:
                 return code

@@ -4,8 +4,8 @@ import json
 
 import httpx
 
-from .core import Stop, ToolError, dump
 from .oauth import AuthError
+from .tools import Stop, ToolError, dump
 
 API = "https://api.openai.com/v1"
 

@@ -8,7 +8,7 @@ import tomllib
 import uuid
 from pathlib import Path
 
-from .core import Stop, ToolError, dump, schema
+from .tools import Stop, ToolError, dump, schema
 
 
 def preferences():
