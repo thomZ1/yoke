@@ -113,7 +113,8 @@ def build_keybindings(ui):
             if ui.task:
                 ui.task.cancel()
 
-    @keys.add("escape")
+    # In a guide, consume Esc before Emacs Meta-/ can swallow the next slash.
+    @keys.add("escape", eager=Condition(lambda: bool(ui.state.get("guide"))))
     @keys.add("c-c")
     def cancel(event):
         if ui.decision:
