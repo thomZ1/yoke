@@ -14,7 +14,7 @@
 
 ## 验收日志
 
-基线 eb1b4e0，设计 08e7336，开发 fb5bddb，隔离回归 ee02dfe，核验增强 7887d53。原工作区的 README 链接和 tests/conftest.py 调整独立保留，回归用干净工作树。应用目录、签名和窗口由 desktop_apps、desktop_mcp 校验。DesktopPolicy 只负责授权和预算，模型无权持久化。用法见 [macOS](macos.md)。
+基线 eb1b4e0，设计 08e7336，开发 fb5bddb，隔离回归 ee02dfe，核验增强 7887d53。原工作区的 README 链接和 tests/conftest.py 调整独立保留，回归用干净工作树。应用目录、签名和窗口由 desktop_apps、desktop_mcp 校验。DesktopPolicy 只负责授权和预算，模型无权持久化。用法见 [macOS](../macos.md)。
 
 - UI-01、MOD-03、MAC-05。macOS 27，Cua Driver 0.79.0，用真实 PTY 从一次性空工作区执行无参数 yoke。底栏 ideastead / gpt-6.3-astra，执行 /effort low。/computer 显示 task、10 工具，/computer apps Calculator 能找到系统应用，session 切回 task 生效，/computer permissions 临时授权为空。缩至 85 列后尝试预授权 Terminal，策略拒绝，未发送命令。独立可视验收工具拒绝 Terminal.app，本项仅有 PTY 证据。
 - 新应用启动。要求启动系统计算器并告知进程号，不读取窗口。首试一次审批，测试器在终端绘完之前读取，并因未继续消费输出而退出等待超时，计算器已回收。重新启动后一个申请、一个启动、一次审批，实际进程号与模型回答相符。/exit 返回 0，退出测试计算器后数量为零。

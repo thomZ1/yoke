@@ -4,7 +4,7 @@ Yoke 从 `~/.config/yoke/config.toml` 读取配置。修改后重新启动会话
 
 ## macOS 桌面
 
-自动发现不会从 Codex 引入同名 computer-use。默认使用 [Cua 任务授权](macos.md)。需要静态名单和逐次审批时，见 [Cua Driver 配置](../examples/cua.toml) 和 [实测边界](16-desktop-mcp.md)。保留模型设置，替换现有的同名表。电脑控制会把窗口截图、控件和标题发给当前模型，先核对应用与窗口。
+自动发现不会从 Codex 引入同名 computer-use。默认使用 [Cua 任务授权](macos.md)。需要静态名单和逐次审批时，见 [Cua Driver 配置](../examples/cua.toml) 和 [实测边界](history/16-desktop-mcp.md)。保留模型设置，替换现有的同名表。电脑控制会把窗口截图、控件和标题发给当前模型，先核对应用与窗口。
 
 ## 直接使用 Codex 风格的服务声明
 

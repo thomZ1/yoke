@@ -9,12 +9,12 @@
 | 我想知道 | 从这里开始 | 接着看 |
 |---|---|---|
 | 模型怎样调用一次工具？ | [最小可运行示例](examples/minimal.py) | [Session.loop](yoke/core.py) 和 [工具调度](yoke/tools.py) |
-| 模型说“完成”就算成功吗？ | [批准与拒绝写入实验](docs/harness-lab.md) | [验收代码](examples/verified_edit.py) 和 [反例测试](tests/test_verified_edit_example.py) |
+| 模型说“完成”就算成功吗？ | [批准与拒绝写入实验](docs/history/harness-lab.md) | [验收代码](examples/verified_edit.py) 和 [反例测试](tests/test_verified_edit_example.py) |
 | 想直接用 Yoke 开发 | [配置模型](docs/providers.md) | [终端操作](docs/usage.md#终端工作台) 和 [权限](docs/terminal-policy.md) |
 | 想接入外部工具 | [Skill 与 MCP](docs/mcp.md) | [示例配置](examples/yoke.toml) 和 [macOS 桌面控制](docs/macos.md) |
 | 想从头理解整个项目 | [架构与源码顺序](docs/architecture.md) | [沿 Git 历史读开发过程](docs/development-guide.md) |
-| 想了解多 Agent、记忆与自我开发 | [二期实现与限制](docs/25-rsi.md) | [隔离工作树实验](docs/rsi-lab.md) 和 [第三期计划](docs/phase3.md) |
-| 想查某项功能是否可用 | [功能地图与实测证据](docs/feature-map.md) | [测试方法](docs/testing.md) 和 [公开题结果](docs/28-bench.md) |
+| 想了解多 Agent、记忆与自我开发 | [二期实现与限制](docs/history/25-rsi.md) | [隔离工作树实验](docs/history/rsi-lab.md) 和 [第三期计划](docs/phase3.md) |
+| 想查某项功能是否可用 | [功能地图与实测证据](docs/feature-map.md) | [测试方法](docs/testing.md) 和 [公开题结果](docs/history/28-bench.md) |
 
 ## 快速使用
 
@@ -84,4 +84,4 @@ python -m pytest -q
 | Aider Polyglot Python | 读代码、改文件，再由验收侧运行 85 个上游测试 | 5 / 5 |
 | HumanEval | 读取函数要求，返回源码并运行原始检查 | 5 / 5 |
 
-[评测方法与逐题结果](docs/28-bench.md) · [脱敏记录](docs/28-bench.jsonl) · [第三期学习计划](docs/phase3.md)
+[评测方法与逐题结果](docs/history/28-bench.md) · [脱敏记录](docs/history/28-bench.jsonl) · [第三期学习计划](docs/phase3.md)

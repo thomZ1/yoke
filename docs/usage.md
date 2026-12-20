@@ -2,7 +2,7 @@
 
 [返回项目首页](../README.md) · [文档地图](README.md) · [功能地图](feature-map.md)
 
-以下命令均在仓库根目录执行。首次使用可先完成[离线实验](harness-lab.md)，再连接模型服务。
+以下命令均在仓库根目录执行。首次使用可先完成[离线实验](history/harness-lab.md)，再连接模型服务。
 
 [直接使用自己的 API](#直接使用自己的-api) · [不使用订阅](#不使用订阅) · [macOS 原生 Shell](#macos-原生-shell) · [需要跨轮执行的任务](#需要跨轮执行的任务) · [macOS 电脑控制](#macos-电脑控制) · [终端工作台](#终端工作台) · [从最小循环到真实任务](#从最小循环到真实任务) · [可选的 ChatGPT 套餐直连](#可选的-chatgpt-套餐直连) · [可选的 Codex CLI 兼容模式](#可选的-codex-cli-兼容模式) · [使用 API Key 调用 Responses API](#使用-api-key-调用-responses-api)
 
@@ -31,7 +31,7 @@ yoke models --provider gateway
 yoke --provider gateway --effort low
 ```
 
-`/provider models` 查询接口模型，`/effort` 当场调整强度，`/settings save` 保存到当前工作区。`/provider check` 会用两次计费请求检查模型与函数回填。详见[服务商管理](providers.md)、[MCP 写法](mcp.md)及[验收记录](13-provider-workbench.md)。
+`/provider models` 查询接口模型，`/effort` 当场调整强度，`/settings save` 保存到当前工作区。`/provider check` 会用两次计费请求检查模型与函数回填。详见[服务商管理](providers.md)、[MCP 写法](mcp.md)及[验收记录](history/13-provider-workbench.md)。
 
 ### 不使用订阅
 
@@ -64,20 +64,20 @@ localhost_ports = [8000]
 
 只读时切换到 Plan 或 read-only。`/plugins shell` 只关闭这组工具，文件工具和 MCP 有各自的权限。
 
-[设计与边界](11-project-shell.md) · [验收和复测方法](12-project-stories.md) · [独立测试记录](project-qa.md)
+[设计与边界](history/11-project-shell.md) · [验收和复测方法](history/12-project-stories.md) · [独立测试记录](history/project-qa.md)
 
 ### 需要跨轮执行的任务
 
-- `yoke chat --session demo` 启动后输入 `/task start 修复失败测试 | 复现 | 修复 | 复测`。同名会话可在同一目录、路由恢复。[检查点与重试](20-checkpoints.md)
-- `/jobs` 查看当前会话的后台进程，`/jobs logs ID` 读日志，`/jobs stop ID` 关闭。可在本机回环地址运行 [WSGI 预览](19-jobs.md)。
-- 在可信 Git 仓库根目录输入 `/worktree start 目标和文件路径`，独立开发和只读审查后，先 `/worktree diff` 核对，再手动确认应用。[隔离开发和撤销](22-worktree.md)
-- [14 项验收基准](23-benchmark.md)记录实际任务、受阻路径与复跑入口。
+- `yoke chat --session demo` 启动后输入 `/task start 修复失败测试 | 复现 | 修复 | 复测`。同名会话可在同一目录、路由恢复。[检查点与重试](history/20-checkpoints.md)
+- `/jobs` 查看当前会话的后台进程，`/jobs logs ID` 读日志，`/jobs stop ID` 关闭。可在本机回环地址运行 [WSGI 预览](history/19-jobs.md)。
+- 在可信 Git 仓库根目录输入 `/worktree start 目标和文件路径`，独立开发和只读审查后，先 `/worktree diff` 核对，再手动确认应用。[隔离开发和撤销](history/22-worktree.md)
+- [14 项验收基准](history/23-benchmark.md)记录实际任务、受阻路径与复跑入口。
 
 ### macOS 电脑控制
 
 在 macOS 安装 Cua Driver 和 `python -m pip install -e '.[macos]'`，将设备控制、录屏权限授予 Cua Driver。直接启动 `yoke`，在 Build + workspace 下查看 `/computer` 和 `/tools`。默认按一次用户任务联合申请应用权限，敏感或不确定的操作另行确认或拒绝。按 Ctrl+G 接管，输入 `/computer resume` 交还。用 `/computer mode` 选择策略，详见[桌面授权](macos.md)。窗口内容可能发送给当前模型。
 
-[控制范围与授权](macos.md) · [技术设计](07-macos-design.md) · [实测记录](08-macos-stories.md)
+[控制范围与授权](macos.md) · [技术设计](history/07-macos-design.md) · [实测记录](history/08-macos-stories.md)
 
 ### 终端工作台
 
@@ -87,7 +87,7 @@ yoke chat --mode plan --sandbox read-only
 yoke chat --plain      # 保留行式输入
 ```
 
-直接运行 `yoke`，输入 `/status` 检查实际工具，输入 `/model` 选择可用模型。默认交互会读取个人 Codex 配置并启动兼容的已启用 MCP。自动发现的服务每次调用均需批准。可通过 `[imports.codex]` 下的 `enabled = false` 关闭。使用显式 `--config` 或 `yoke run` 时保留独立配置。参见[无参数启动与真实任务实测](06-default.md)。
+直接运行 `yoke`，输入 `/status` 检查实际工具，输入 `/model` 选择可用模型。默认交互会读取个人 Codex 配置并启动兼容的已启用 MCP。自动发现的服务每次调用均需批准。可通过 `[imports.codex]` 下的 `enabled = false` 关闭。使用显式 `--config` 或 `yoke run` 时保留独立配置。参见[无参数启动与真实任务实测](history/06-default.md)。
 
 Plan 与 Build 在 workspace 下均支持审批联网，确认搜索词和打开的页面后分别按 Y。read-only 和 strict 继续隐藏联网工具。电脑操作需切至 Build。终端使用原生背景，无需调整系统主题。
 
@@ -95,7 +95,7 @@ Plan 与 Build 在 workspace 下均支持审批联网，确认搜索词和打开
 
 - `/model` 切换模型，`/permissions` 选择工具级沙箱，`/plugins` 管理内置工具组，`/mcp` 切换已连接服务的工具可见性。权限范围详见[工具限制](terminal-policy.md)。macOS Shell 使用系统进程沙箱，MCP 不在该边界内。
 - `/settings` 调整详情和自动压缩。`/settings save` 为当前工作区和配置文件保存服务商、模型、思考强度和终端偏好。
-- 非交互管道、`--json`、`TERM=dumb` 或 `--plain` 使用原有文本路径。更多见[终端设计和快捷键](05-terminal.md)与[独立终端验收](terminal-qa.md)。
+- 非交互管道、`--json`、`TERM=dumb` 或 `--plain` 使用原有文本路径。更多见[终端设计和快捷键](history/05-terminal.md)与[独立终端验收](history/terminal-qa.md)。
 
 ### 从最小循环到真实任务
 
@@ -142,7 +142,7 @@ fetch_hosts = ["www.python.org"]
 - [登录](../yoke/oauth.py)和[会话](../yoke/auth.py)使用[独立的 ChatGPT 授权](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)。凭据保存在 `~/.config/yoke/chatgpt/auth.json`，目录权限 0700，文件权限 0600。Yoke 自动刷新并轮换令牌。`yoke login --new` 添加账号，`yoke login --account 1` 重新授权指定账号，`yoke auth logout` 清除当前账号的令牌并尝试远端撤销。不会导入 Codex 凭据。
 - [模型适配器](../yoke/chatgpt.py)调用[模型目录和流式 Responses 接口](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)。Yoke 自己管理对话、时间、Skill、工具审批、MCP 调度和结果回填。该路径无需安装 Codex CLI，也不会启动它。模型选择按 `--model`、`providers.chatgpt.model`、顶层 `model`、`YOKE_MODEL`、本机 Codex 偏好、账号目录首个可见模型依次确定。显式指定不可用模型时会报错。仅匹配到偏好模型时沿用其推理档位，顶层 `model_reasoning_effort` 可覆盖。
 - 默认读取 `$CODEX_HOME/config.toml` 或 `~/.codex/config.toml` 的偏好，设 `inherit_codex_preferences = false` 可关闭。直连托管检索使用实时搜索，继承到 `web_search = "disabled"` 时拒绝开启。检索和打开网页分别审批，核对返回事件的查询或 URL。取回的是模型摘要 `model_summary`，许可域限制 Yoke 提交的目标，无法约束服务内部网络。依赖原始 HTML 的 `release-check` 仍需 Brave 配置。
-- 旧环境若没有 Yoke 账号记录且已配置 API Key 和模型，默认沿用 OpenAI API。可以显式指定 `--provider chatgpt`。登录过期、退出或直连请求失败都不会触发 API Key 重试。详见[直连验收记录](native-acceptance.md)。
+- 旧环境若没有 Yoke 账号记录且已配置 API Key 和模型，默认沿用 OpenAI API。可以显式指定 `--provider chatgpt`。登录过期、退出或直连请求失败都不会触发 API Key 重试。详见[直连验收记录](history/native-acceptance.md)。
 
 ### 可选的 Codex CLI 兼容模式
 
@@ -224,7 +224,7 @@ python -m pytest -q
 python -m pytest -q tests/test_story.py
 ```
 
-[分层测试与回归命令](testing.md)覆盖本地测试、系统集成与可选真实任务。默认回归不需要模型密钥、Docker 或本地推理服务。桌面主路径使用 Cua Driver，见[窗口核验](19-qa.md)和[滚动与拖选](19-gestures.md)。离线测试仍覆盖桌面动作、权限和错误处理。
+[分层测试与回归命令](testing.md)覆盖本地测试、系统集成与可选真实任务。默认回归不需要模型密钥、Docker 或本地推理服务。桌面主路径使用 Cua Driver，见[窗口核验](history/19-qa.md)和[滚动与拖选](history/19-gestures.md)。离线测试仍覆盖桌面动作、权限和错误处理。
 
 七项外部服务测试默认不选中。仅在需要验证对应服务并确认费用后开启。以下两项分别需要 Responses 模型配置和 Brave 搜索凭据。
 
@@ -233,16 +233,16 @@ YOKE_MODEL_TEST=1 python -m pytest -q tests/test_live.py -k auto_skill
 YOKE_SEARCH_TEST=1 python -m pytest -q tests/test_live.py -k search
 ```
 
-详见[验收记录](acceptance.md)、[原始用户故事](02-harness-acceptance.md)和[设计稿](01-python-cli-harness.md)。设计稿描述初始目标，实际支持范围以上述实现及验收证据为准。
+详见[验收记录](history/acceptance.md)、[原始用户故事](history/02-harness-acceptance.md)和[设计稿](history/01-python-cli-harness.md)。设计稿描述初始目标，实际支持范围以上述实现及验收证据为准。
 
 ## 二期 · Yoke 自我开发
 
-[使用示例与真实验收](25-rsi.md) · [二期路线图](roadmap.md)
+[使用示例与真实验收](history/25-rsi.md) · [二期路线图](roadmap.md)
 
 - 明确要求并行委派后，explorer、reviewer、tester 分别在只读会话取证，汇总成功、失败编号与工具次数。
 - `/memory propose 来源 内容` 提交经验，用 `/memory confirm ID` 确认后按需召回。新开会话仍有效。用 `/memory forget ID` 删除。
 - macOS 可信 Git 根目录可运行 `/worktree check tests/test_role_report.py yoke/roles.py 检查失败编号`。只读沙箱先执行 unittest，失败后限一次修复与复测。确认差异后才应用。
-- 已授权订阅可运行 `yoke chat --provider chatgpt --model gpt-6.3-astra --effort high`，用 `/settings save` 保存当前工作区路由。仍支持独立 API。要让搜索随模型服务切换，在配置的 `[web]` 下设置 `provider = "auto"`，通过 `/status` 查看当前检索后端。见[双路实测](27-p0.md)。
+- 已授权订阅可运行 `yoke chat --provider chatgpt --model gpt-6.3-astra --effort high`，用 `/settings save` 保存当前工作区路由。仍支持独立 API。要让搜索随模型服务切换，在配置的 `[web]` 下设置 `provider = "auto"`，通过 `/status` 查看当前检索后端。见[双路实测](history/27-p0.md)。
 
 ### 项目记忆的检查与来源
 

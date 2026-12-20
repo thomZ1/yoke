@@ -31,9 +31,9 @@ python .agents/skills/yoke-acceptance/scripts/check_map.py
 3. Cua 只授权自建窗口，先拒绝一次，再用同一任务核对窗口和随机码。避免触碰私人文档。测试后关闭自身创建的窗口、进程并核实端口。
 4. 真实终端可视检查受限时，分别记录 PTY 和桌面证据。保留失败记录，再用新数据复试。不要把模拟响应当作供应商实测。
 
-[本轮结果](24-results.md) · [历史 14 项基准](23-benchmark.md) · [故障注入](23-faults.md)
+[本轮结果](history/24-results.md) · [历史 14 项基准](history/23-benchmark.md) · [故障注入](history/23-faults.md)
 
-同一进程 low 切 high 的订阅实测单独运行 `python -m pytest -q -s tests/subscription_continuity.py`，会消耗订阅额度。见[出站与回显证据](25-rsi.md)。
+同一进程 low 切 high 的订阅实测单独运行 `python -m pytest -q -s tests/subscription_continuity.py`，会消耗订阅额度。见[出站与回显证据](history/25-rsi.md)。
 
 ## GitHub 主分支检查
 

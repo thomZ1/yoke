@@ -1,6 +1,6 @@
 # Python 项目开发 · 独立复验
 
-基于 [验收判据](12-project-stories.md) 独立编写 [test_project_acceptance.py](../tests/test_project_acceptance.py)。在本机 macOS 环境执行以下专项，最终四项通过，耗时 20.79 秒。
+基于 [验收判据](12-project-stories.md) 独立编写 [test_project_acceptance.py](../../tests/test_project_acceptance.py)。在本机 macOS 环境执行以下专项，最终四项通过，耗时 20.79 秒。
 
 ```sh
 YOKE_SHELL_TEST=1 .venv/bin/python -m pytest -q tests/test_project_acceptance.py

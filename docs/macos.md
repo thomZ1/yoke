@@ -52,7 +52,7 @@ approval = "always_allow"
 - 滚动可复用导航授权。拖拽和调用菜单需要 control 和额外确认。全局剪贴板只允许纯文本，每次单独审批，读会把内容发送给模型，写会覆盖原内容。指定窗口或静态白名单时不提供这两个工具。
 - 普通文件、Shell、MCP 和子代理共享 Policy 的可见性与审批检查。Shell 的 T 只在当前用户轮次复用同一命令，A 可在会话中复用。用 `/permissions revoke` 清除临时授权。应用保存规则不会授权任意文件改写或其他 MCP 工具。
 
-参见[真机桌面复测](19-qa.md)、[授权实测](18-desktop-grants.md)和[上一轮多窗口核验](17-desktop-recovery.md)。
+参见[真机桌面复测](history/19-qa.md)、[授权实测](history/18-desktop-grants.md)和[上一轮多窗口核验](history/17-desktop-recovery.md)。
 
 ## 从旧配置迁移
 
@@ -60,4 +60,4 @@ approval = "always_allow"
 
 动作要使用最近一次在同一窗口获得的观察。90 秒过期，窗口移动后像素坐标失效，动作发送后原观察不可重用。出现 stale_frame 请重新观察。写入状态不明时先核实结果，不盲目重发。
 
-使用 `yoke doctor` 检查声明，再在交互会话输入 `/computer` 核对实际工具。缺驱动、授权不足或没有匹配窗口时停下检查，勿尝试通过 Shell 改写桌面。参见 [v1 观察及拒绝证据](24-cua.md)。
+使用 `yoke doctor` 检查声明，再在交互会话输入 `/computer` 核对实际工具。缺驱动、授权不足或没有匹配窗口时停下检查，勿尝试通过 Shell 改写桌面。参见 [v1 观察及拒绝证据](history/24-cua.md)。

@@ -387,5 +387,13 @@ def test_memory_checks_reach_terminal_and_wire(terminal, tmp_path):
     assert "demo-only" not in t.posts.read_text()
 
 
+def test_fast_slash_after_guide_dismissal_stays_local(terminal):
+    terminal.send("/jobs\r")
+    terminal.see("无后台任务")
+    terminal.send(ESC + "/help\r")
+    view = terminal.see("Ctrl\\+J 换行|ACK-help")
+    assert "Ctrl+J 换行" in view and not rows(terminal.posts)
+
+
 if __name__ == "__main__":
     simulate()

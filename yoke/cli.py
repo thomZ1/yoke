@@ -1,21 +1,23 @@
-"""CLI assembly. The model and all configured tools share one exit stack per route."""
+"""CLI assembly. The model and all configured tools share one exit stack per route.
 
-import argparse
+The audit log (`Events`) lives in `events.py` and the argparse definition in
+`cli_args.py`; both are imported here so existing callers and monkeypatches
+of `yoke.cli.Events` / `yoke.cli.main` keep working unchanged.
+"""
+
 import asyncio
-import json
 import logging
 import os
 import sys
-import uuid
 from contextlib import AsyncExitStack
-from datetime import datetime, timezone
-from pathlib import Path
 
 import httpx
 
 from .auth import Auth, AuthError
+from .cli_args import build_parser
 from .codex import preferences
 from .core import Session, Stop, ToolError, dump
+from .events import Events, warn
 from .local import SkillStore, local_tools
 from .providers import choose_provider, responses
 from .runtime import configure, connect, connect_chatgpt, select_model
@@ -30,67 +32,6 @@ __all__ = [
     "responses",
     "select_model",
 ]
-
-
-def warn(message):
-    print(message, file=sys.stderr)
-
-
-class Events:
-    def __init__(self, machine, observer=None, warning=None):
-        self.observer = observer
-        self.machine = machine
-        self.session = uuid.uuid4().hex
-        self.seq = self.step = 0
-        self.turn = None
-        root = Path.home() / ".local/state/yoke"
-        root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.path = root / "events.jsonl"
-        pending = set()
-        if self.path.exists():
-            with self.path.open() as log:
-                for line in log:
-                    row = json.loads(line)
-                    key = (row["session_id"], row.get("call_id"))
-                    if row.get("effect") in ("input", "write") and row["type"] == "tool.start":
-                        pending.add(key)
-                    elif row["type"] == "task.verified" and row.get("origin"):
-                        pending.discard((row["origin"], row["call_id"]))
-                    elif row["type"] == "tool.reviewed" or (
-                        row["type"] == "tool.end"
-                        and row["status"] not in ("unknown_effect", "awaiting_review")
-                    ):
-                        pending.discard(key)
-        if pending:
-            (warning or warn)(f"Check {len(pending)} unresolved actions in {self.path} before retrying")
-
-    def __call__(self, event, **data):
-        if event == "turn.start":
-            self.turn, self.step = uuid.uuid4().hex, 0
-        self.step = data.pop("step", self.step)
-        self.seq += 1
-        row = dict(
-            type=event,
-            seq=self.seq,
-            session_id=self.session,
-            turn_id=self.turn,
-            step=self.step,
-            at=datetime.now(timezone.utc).isoformat(),
-            **data,
-        )
-        fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "a") as log:
-            print(dump({k: v for k, v in row.items() if k != "answer"}), file=log, flush=True)
-            if event in ("tool.start", "tool.end", "tool.reviewed"):
-                os.fsync(log.fileno())
-        if self.observer:
-            self.observer(row)
-        elif self.machine:
-            print(dump(row), flush=True)
-        elif event == "turn.end":
-            print(data["answer"])
-        elif event == "tool.request":
-            warn("→ " + data["name"])
 
 
 async def prompt(message):
@@ -343,61 +284,7 @@ async def start(args):
 def main():
     logging.getLogger("mcp").addHandler(logging.NullHandler())
     logging.getLogger("mcp").propagate = False
-    parser = argparse.ArgumentParser(prog="yoke")
-    commands = parser.add_subparsers(dest="command", required=True)
-    login = commands.add_parser("login", help="Continue with ChatGPT")
-    login.add_argument("--no-browser", action="store_true")
-    account = login.add_mutually_exclusive_group()
-    account.add_argument("--new", action="store_true")
-    account.add_argument("--account", metavar="LABEL")
-    commands.add_parser("auth").add_argument("action", choices=["status", "logout"])
-    inventory = commands.add_parser("models", help="Query provider models or list standalone routes")
-    inventory.add_argument("--provider")
-    inventory.add_argument("--standalone", action="store_true")
-    inventory.add_argument("--config", type=Path)
-    admin = commands.add_parser(
-        "provider",
-        help="Manage API routes or run a two-request tool check",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""yoke provider import [NAME]
-yoke provider add|edit NAME BASE_URL MODEL KEY_ENV [responses|chat_completions]
-yoke provider check [--provider NAME] [--model MODEL] [--effort low]
-Use an environment variable name only. The check makes two billable API requests.""",
-    )
-    admin.add_argument("action", choices=["import", "add", "edit", "check"])
-    admin.add_argument("params", nargs="*")
-    admin.add_argument("--provider")
-    admin.add_argument("--model")
-    admin.add_argument("--effort")
-    admin.set_defaults(workspace=Path.cwd(), config=None, timezone=None, desktop=None, skill=None)
-    for name in ("run", "chat", "doctor", "skills", "tools"):
-        sub = commands.add_parser(name)
-        sub.add_argument(
-            "--config", type=Path, help="Explicit trusted TOML instead of user configuration"
-        )
-        sub.add_argument("--workspace", type=Path, default=Path.cwd())
-        sub.add_argument("--timezone")
-        sub.add_argument("--provider")
-        sub.add_argument(
-            "--standalone", action="store_true", help="Exclude Codex and subscription routes"
-        )
-        if name == "doctor":
-            sub.add_argument("--request-ax", action="store_true", help=argparse.SUPPRESS)
-        if name == "chat":
-            sub.add_argument("--plain", action="store_true", help="Use the line interface")
-        if name in ("chat", "run"):
-            sub.add_argument("--session")
-            sub.add_argument("--mode", choices=("build", "plan"))
-            sub.add_argument("--sandbox", choices=("workspace", "read-only", "strict"))
-        sub.add_argument("--model")
-        sub.add_argument("--effort", help="Reasoning effort, default omits the parameter")
-        sub.add_argument("--desktop", help=argparse.SUPPRESS)
-        sub.add_argument("--skill")
-        sub.add_argument("--json", action="store_true")
-        if name == "run":
-            sub.add_argument("text")
-        if name in ("skills", "tools"):
-            sub.add_argument("action", choices=["list"])
+    parser = build_parser()
     try:
         argv = sys.argv[1:] or ["chat"]
         if argv[0] in ("--config", "--standalone", "--effort", "--provider", "--model"):

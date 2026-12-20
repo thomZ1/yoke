@@ -33,6 +33,12 @@ yoke run / chat --plain               yoke / chat
 | 子代理 | [agents](../yoke/agents.py)、[worktrees](../yoke/worktrees.py) | 并行查询只读。工作树开发与审查隔离，用户核对摘要后应用。 |
 | 终端和桌面 | [terminal](../yoke/terminal.py)、[view](../yoke/view.py)、[desktop_mcp](../yoke/desktop_mcp.py) | 终端展示真实事件。Cua 动作用一次性窗口观察，敏感输入需单独确认。 |
 
+### 从一次终端操作找到代码
+
+- [参数解析](../yoke/cli_args.py)把命令行转成参数，[CLI](../yoke/cli.py)组装会话。[事件日志](../yoke/events.py)追踪调用和重启时仍未确认的动作。
+- [按键](../yoke/terminal_keys.py)将输入送入终端队列，[命令](../yoke/commands.py)分发操作，[面板](../yoke/panels.py)列出候选项。[终端事件](../yoke/terminal_events.py)把工具结果转成可见进度。
+- [后台任务](../yoke/runner.py)管理会话内的任务编号和生命周期，[子进程](../yoke/process.py)执行受限命令、收集输出并回收进程组。主动停止须核对任务状态，退出码本身不能证明停止请求成功。
+
 ## 配置与生命周期
 
 1. CLI 和全屏工作台都从 [config.py](../yoke/config.py) 取得一个配置快照。默认文件为 `~/.config/yoke/config.toml`，`--config PATH` 用可信文件替换它。保存的路由按工作区、配置路径、独立模式隔离。显式模型和思考强度优先，切换服务时不继承不匹配的保存项。
@@ -40,4 +46,4 @@ yoke run / chat --plain               yoke / chat
 3. [cli.open_session](../yoke/cli.py) 初始化项目与 Hooks，组装工具和会话。CLI 与 TUI 的展示和批准回调不同。工具清单会连接显式 MCP，但不启动会话 Hooks。退出或切换路由时由对应的 AsyncExitStack 释放资源。
 4. 需要接入工具时，在独立模块返回 Tool 并在 build 中注册，检查 Policy 分组、输入 schema、审批预览和失败状态。先写拒绝和超时测试，再写成功回填。避免把工具实现写入循环。
 
-[使用指南](../README.md) · [功能地图](feature-map.md) · [验收指南](testing.md) · [技术方案](24-v1-plan.md)
+[使用指南](../README.md) · [功能地图](feature-map.md) · [验收指南](testing.md) · [技术方案](history/24-v1-plan.md)

@@ -6,6 +6,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 FACTORIES = {("edit", "writer"): "", ("agents", "_ParallelTool"): ""}
+# The `yoke` subcommand parser moved from cli.py to cli_args.py; both are
+# checked under the historical "cli" rules so this inventory keeps covering
+# `yoke run`, `yoke chat`, etc. after that split.
+CLI_STEMS = {"cli", "cli_args"}
 
 
 def inventory(root=ROOT):
@@ -16,7 +20,7 @@ def inventory(root=ROOT):
             if path.stem == "commands" and isinstance(node, ast.Assign):
                 if getattr(node.targets[0], "id", "") in ("COMMANDS", "ALIASES"):
                     names.update("/" + key for key in ast.literal_eval(node.value))
-            if path.stem == "cli" and isinstance(node, ast.For):
+            if path.stem in CLI_STEMS and isinstance(node, ast.For):
                 if isinstance(node.iter, ast.Tuple) and any(
                     isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "add_parser"
                     for n in ast.walk(node)
@@ -27,7 +31,7 @@ def inventory(root=ROOT):
             arg = node.args[0]
             if not isinstance(arg, ast.Constant) or not isinstance(arg.value, str):
                 continue
-            if path.stem == "cli" and getattr(node.func, "attr", "") == "add_parser":
+            if path.stem in CLI_STEMS and getattr(node.func, "attr", "") == "add_parser":
                 names.add("yoke " + arg.value)
             factory = getattr(node.func, "id", "")
             prefix = "" if factory == "Tool" else FACTORIES.get((path.stem, factory))
