@@ -1,6 +1,6 @@
 # 服务商与思考强度独立验收
 
-按[验收故事](13-provider-workbench.md)执行[黑盒用例](../tests/test_workbench_acceptance.py)。验收进程使用临时 HOME、临时工作区、随机测试凭据和本机回环 HTTP 服务。Yoke 以真实子进程运行，未替换其模型请求、终端、配置或审批代码。模型回复由本机测试服务生成，MCP 服务为真实 stdio 子进程。
+按[验收故事](13-provider-workbench.md)执行[黑盒用例](../../tests/test_workbench_acceptance.py)。验收进程使用临时 HOME、临时工作区、随机测试凭据和本机回环 HTTP 服务。Yoke 以真实子进程运行，未替换其模型请求、终端、配置或审批代码。模型回复由本机测试服务生成，MCP 服务为真实 stdio 子进程。
 
 ```sh
 .venv/bin/python -m pytest -q tests/test_workbench_acceptance.py

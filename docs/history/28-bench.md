@@ -1,6 +1,6 @@
 # Yoke + Astra · 本机公开任务小样本
 
-2026-12-20，macOS arm64，Python 3.12.3，Yoke 0bffaa2，业务代码无修改。先试[本地读写实验](harness-lab.md)，再看[第三期计划](phase3.md)。[脱敏逐请求记录](28-bench.jsonl)保留 14 条本机 Yoke 数据，其中 7 道工程题为主结果，另有 5 道代码题和 2 道自建题。
+2026-12-20，macOS arm64，Python 3.12.3，Yoke 0bffaa2，业务代码无修改。先试[本地读写实验](harness-lab.md)，再看[第三期计划](../phase3.md)。[脱敏逐请求记录](28-bench.jsonl)保留 14 条本机 Yoke 数据，其中 7 道工程题为主结果，另有 5 道代码题和 2 道自建题。
 
 ## 实际结果
 

@@ -22,8 +22,8 @@
 
 ## 落地后的接口
 
-- [runtime.py](../yoke/runtime.py) 在建立连接前解析独立模式。模型目录和失败后的恢复菜单共用相同配置。登录、兼容模型、宿主发现和搜索互相独立。独立模式保留用户显式声明的外部服务，不能替代操作系统级隔离。
-- [ax.py](../yoke/ax.py) 用固定系统应用的 AX 树区分只读与可操作的观察。只读请求返回文本并使旧引用失效，降低小模型重复观察的概率。交互请求保留控件句柄在本地，模型只见引用和可见标签。中文计算器的加减乘除和等号按 AXIdentifier 映射。
-- [cocoa.py](../yoke/cocoa.py) 与 [cocoa_worker.py](../yoke/cocoa_worker.py) 通过标准输入输出串行交换消息。只传入预打开的目标目录描述符、文件名和视觉开关。测试窗口使用自己的 AppKit 控件和 PNG。没有跨应用权限时也能练习观察和重读。
-- [desktop.py](../yoke/desktop.py) 给 Docker 传入 --init，让 Xvfb 的启动脚本收到就绪信号。12 秒内没有下一帧时停止等待并关闭通道。受控实验禁用网络，限制内存与进程数量，用户工作区不挂入容器。
-- [release.py](../yoke/release.py) 在演示流程中把两种草稿窗口交给同一套核验逻辑，阻止普通文件写入、通用电脑操作和额外 MCP。它不会自动约束普通聊天中的其他任务。
+- [runtime.py](../../yoke/runtime.py) 在建立连接前解析独立模式。模型目录和失败后的恢复菜单共用相同配置。登录、兼容模型、宿主发现和搜索互相独立。独立模式保留用户显式声明的外部服务，不能替代操作系统级隔离。
+- [ax.py](https://github.com/thomZ1/yoke/blob/ae16fb8030bff5067a5cff693545d2edea485f2e/yoke/ax.py) 用固定系统应用的 AX 树区分只读与可操作的观察。只读请求返回文本并使旧引用失效，降低小模型重复观察的概率。交互请求保留控件句柄在本地，模型只见引用和可见标签。中文计算器的加减乘除和等号按 AXIdentifier 映射。
+- [cocoa.py](https://github.com/thomZ1/yoke/blob/ae16fb8030bff5067a5cff693545d2edea485f2e/yoke/cocoa.py) 与 [cocoa_worker.py](https://github.com/thomZ1/yoke/blob/ae16fb8030bff5067a5cff693545d2edea485f2e/yoke/cocoa_worker.py) 通过标准输入输出串行交换消息。只传入预打开的目标目录描述符、文件名和视觉开关。测试窗口使用自己的 AppKit 控件和 PNG。没有跨应用权限时也能练习观察和重读。
+- [desktop.py](https://github.com/thomZ1/yoke/blob/ae16fb8030bff5067a5cff693545d2edea485f2e/yoke/desktop.py) 给 Docker 传入 --init，让 Xvfb 的启动脚本收到就绪信号。12 秒内没有下一帧时停止等待并关闭通道。受控实验禁用网络，限制内存与进程数量，用户工作区不挂入容器。
+- [release.py](../../yoke/release.py) 在演示流程中把两种草稿窗口交给同一套核验逻辑，阻止普通文件写入、通用电脑操作和额外 MCP。它不会自动约束普通聊天中的其他任务。

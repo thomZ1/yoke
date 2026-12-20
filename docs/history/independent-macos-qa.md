@@ -4,7 +4,7 @@
 
 沿用 [M1 至 M6](08-macos-stories.md)。初始主干 ae0a376 上启动 `yoke chat --standalone` 时，命令解析器拒绝参数并返回 2。旧版桌面入口依赖宿主插件，本轮必须证明在没有插件、身份凭据和云模型密钥时也可以向本地模型发送工具目录并执行真实操作。
 
-验收程序 [test_standalone_acceptance.py](../tests/test_standalone_acceptance.py) 不导入 Yoke 业务对象，不替换推理或工具实现。使用临时 HOME、子进程、伪终端、回环 HTTP 服务和真实库存 MCP。HTTP 服务给出固定的 Chat Completions 兼容回答，以便可重复地构造审批拒绝和过期工具调用。此层不证明模型推理质量或厂商在线 API 可用性。
+验收程序 [test_standalone_acceptance.py](../../tests/test_standalone_acceptance.py) 不导入 Yoke 业务对象，不替换推理或工具实现。使用临时 HOME、子进程、伪终端、回环 HTTP 服务和真实库存 MCP。HTTP 服务给出固定的 Chat Completions 兼容回答，以便可重复地构造审批拒绝和过期工具调用。此层不证明模型推理质量或厂商在线 API 可用性。
 
 ## 测试边界
 
@@ -34,6 +34,6 @@
 
 ## 第二次独立检查
 
-复查发现三个问题。损坏的用户 TOML 会令模型列表尝试订阅查询，未成功连接时菜单会丢失独立模式，演示发布流程还可通过非库存 MCP 提交其他操作。已将配置解析集中到 route_config，损坏时返回 2，离线列表和恢复菜单共用配置。显式发布验收器只允许库存查询 MCP，其他 MCP 一律拒绝。回归见 [test_independence.py](../tests/test_independence.py) 与 [test_provider_selection.py](../tests/test_provider_selection.py)。
+复查发现三个问题。损坏的用户 TOML 会令模型列表尝试订阅查询，未成功连接时菜单会丢失独立模式，演示发布流程还可通过非库存 MCP 提交其他操作。已将配置解析集中到 route_config，损坏时返回 2，离线列表和恢复菜单共用配置。显式发布验收器只允许库存查询 MCP，其他 MCP 一律拒绝。回归见 [test_independence.py](../../tests/test_independence.py) 与 [test_provider_selection.py](../../tests/test_provider_selection.py)。
 
 授权前的复查进程与授权后的系统终端是不同的启动环境。真实 AX 读写、模型和 Docker 的最终结果以[本轮实测](08-macos-stories.md)为准。

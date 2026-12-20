@@ -19,7 +19,7 @@
 
 ## 在独立配置中试用
 
-参考 [示例表](../examples/cua.toml)。用可信的 macOS Cua Driver 安装包，向 Cua Driver 授予设备控制和录屏权限，在 Yoke 环境安装 macos 可选依赖。保留可信配置的模型部分，替换同名表。示例命令采用已安装的应用路径。使用自定义位置时改成自己的绝对路径。
+参考 [示例表](../../examples/cua.toml)。用可信的 macOS Cua Driver 安装包，向 Cua Driver 授予设备控制和录屏权限，在 Yoke 环境安装 macos 可选依赖。保留可信配置的模型部分，替换同名表。示例命令采用已安装的应用路径。使用自定义位置时改成自己的绝对路径。
 
 ```sh
 yoke chat --standalone --config ~/.config/yoke/cua.toml --model gpt-6.3-astra --effort low

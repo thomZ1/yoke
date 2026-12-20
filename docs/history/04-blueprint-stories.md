@@ -18,17 +18,17 @@
 
 | 故事 | 可执行证据 | 结论和范围 |
 |---|---|---|
-| B1 | [CLI 黑盒](../tests/test_blueprint_acceptance.py)、[真实模型](../tests/test_chatgpt_live.py)、[官网](../tests/test_native_web_live.py) | 本机默认 doctor 已显示 chatgpt 搜索。真实模型一次请求目录、四次推理，唯一子进程为库存 MCP。独立 RPC 日志只有一次查询。真实联网另行通过。 |
-| B2 | [MCP 扩展](../tests/test_mcp_extended.py) | 真实 stdio 和回环 Streamable HTTP 通过。使用合成令牌，核对环境、目录、请求数和审批。未验证外部 SaaS 或远端 OAuth。 |
-| B3 | [上下文](../tests/test_context.py)、[流式和 HTTP 错误](../tests/test_chatgpt.py) | 真实交互 /compact 由 14 项、8,011 字节缩到 10 项、6,322 字节。此为单次测量。窗口溢出、连续错误与重试上限采用模拟请求。 |
-| B4 | [会话与隔离](../tests/test_blueprint_acceptance.py) | 跨进程恢复，原 RPC 不重放。工作区或提供方改变时拒绝恢复。普通读文件工具不能访问私有存档和硬链接。仅按正常轮末保存，强杀依赖审计提示。 |
-| B5 | [协议适配](../tests/test_routes.py)、[真实 DeepSeek 入口](../tests/test_deepseek_live.py) | DeepSeek、Chat Completions 与切换依据合成 HTTP 请求。未配置 DEEPSEEK_API_KEY，未发起真实 DeepSeek 请求。 |
-| B6 | [隔离浏览器](../tests/test_browser_live.py)、[Mac 适配器](../tests/test_macos.py) | 真实 Chrome 和 Playwright MCP 0.0.88 依次导航、取快照、点击、重新取快照。按钮从 start 加随机标记变成 done 加相同标记，脚本模型驱动。Mac 的 Quartz 符号已核对，单窗口、坐标、授权、过期与拒绝只用合成窗口验证。 |
-| B7 | [最小示例](../examples/minimal.py)、[原有故事](../tests/test_story.py)、[中断与上限](../tests/test_acceptance.py) | 离线示例返回 1.4.2。模型选择与鉴权从会话循环移出，DraftPad 目标检查下放到桌面工具。回归覆盖拒绝、审计、打断和批次结算。 |
+| B1 | [CLI 黑盒](../../tests/test_blueprint_acceptance.py)、[真实模型](../../tests/test_chatgpt_live.py)、[官网](../../tests/test_native_web_live.py) | 本机默认 doctor 已显示 chatgpt 搜索。真实模型一次请求目录、四次推理，唯一子进程为库存 MCP。独立 RPC 日志只有一次查询。真实联网另行通过。 |
+| B2 | [MCP 扩展](../../tests/test_mcp_extended.py) | 真实 stdio 和回环 Streamable HTTP 通过。使用合成令牌，核对环境、目录、请求数和审批。未验证外部 SaaS 或远端 OAuth。 |
+| B3 | [上下文](../../tests/test_context.py)、[流式和 HTTP 错误](../../tests/test_chatgpt.py) | 真实交互 /compact 由 14 项、8,011 字节缩到 10 项、6,322 字节。此为单次测量。窗口溢出、连续错误与重试上限采用模拟请求。 |
+| B4 | [会话与隔离](../../tests/test_blueprint_acceptance.py) | 跨进程恢复，原 RPC 不重放。工作区或提供方改变时拒绝恢复。普通读文件工具不能访问私有存档和硬链接。仅按正常轮末保存，强杀依赖审计提示。 |
+| B5 | [协议适配](../../tests/test_routes.py)、[真实 DeepSeek 入口](../../tests/test_deepseek_live.py) | DeepSeek、Chat Completions 与切换依据合成 HTTP 请求。未配置 DEEPSEEK_API_KEY，未发起真实 DeepSeek 请求。 |
+| B6 | [隔离浏览器](../../tests/test_browser_live.py)、[Mac 适配器](https://github.com/thomZ1/yoke/blob/ae16fb8030bff5067a5cff693545d2edea485f2e/tests/test_macos.py) | 真实 Chrome 和 Playwright MCP 0.0.88 依次导航、取快照、点击、重新取快照。按钮从 start 加随机标记变成 done 加相同标记，脚本模型驱动。Mac 的 Quartz 符号已核对，单窗口、坐标、授权、过期与拒绝只用合成窗口验证。 |
+| B7 | [最小示例](../../examples/minimal.py)、[原有故事](../../tests/test_story.py)、[中断与上限](../../tests/test_acceptance.py) | 离线示例返回 1.4.2。模型选择与鉴权从会话循环移出，DraftPad 目标检查下放到桌面工具。回归覆盖拒绝、审计、打断和批次结算。 |
 
 ### 复现组合测试
 
-按[浏览器说明](mcp.md#隔离浏览器)安装本机依赖。前一条仅使用本地服务和模拟模型，后一条消耗已登录的 ChatGPT 额度。
+按[浏览器说明](../mcp.md#隔离浏览器)安装本机依赖。前一条仅使用本地服务和模拟模型，后一条消耗已登录的 ChatGPT 额度。
 
 ```sh
 YOKE_TEST_LOOPBACK=1 YOKE_PLAYWRIGHT_MCP="$PWD/.venv/browser/node_modules/@playwright/mcp/cli.js" python -m pytest -q -rs
@@ -39,4 +39,4 @@ YOKE_CHATGPT_TEST=1 YOKE_CHATGPT_WEB_TEST=1 python -m pytest -q -s tests/test_ch
 
 ### 从终端自行核验
 
-运行 [README](../README.md) 的临时样板配置，输入“请加载 registry-check 查询当前项目登记版本，再搜索 Python 3.12.0 的正式发布日期，打开 Python 官方页面核实并附链接”。核对搜索词和目标地址后分别确认。验收时观察到 load_skill、read_file、mcp__inventory__get_version、web_search 和 web_fetch 五项均成功。互相独立的检索和查库存可以交错执行。最终结果为 Orchid 1.4.2 与 [Python 3.12.0 发布页](https://www.python.org/downloads/release/python-3120/)所列的 2023 年 10 月 2 日。
+运行 [README](../../README.md) 的临时样板配置，输入“请加载 registry-check 查询当前项目登记版本，再搜索 Python 3.12.0 的正式发布日期，打开 Python 官方页面核实并附链接”。核对搜索词和目标地址后分别确认。验收时观察到 load_skill、read_file、mcp__inventory__get_version、web_search 和 web_fetch 五项均成功。互相独立的检索和查库存可以交错执行。最终结果为 Orchid 1.4.2 与 [Python 3.12.0 发布页](https://www.python.org/downloads/release/python-3120/)所列的 2023 年 10 月 2 日。

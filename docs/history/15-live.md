@@ -5,7 +5,7 @@
 ## LAB-01
 
 1. 先在旧实现开启 YOKE_COCOA_TEST=1，tests/test_cocoa.py 共 5/5 通过，包含上次跳过的三个用例。此前跳过由显式测试开关导致。
-2. 新的 [DraftPad](../tests/DraftPad.swift) 是测试用 AppKit 应用，输入和按钮只接受正常应用事件。删除旧 CLI 特例、专有工具协议、模拟按键控制和窗口自绘截图。生产 yoke/ 减少约 300 行。Docker 演示保留。
+2. 新的 [DraftPad](../../tests/DraftPad.swift) 是测试用 AppKit 应用，输入和按钮只接受正常应用事件。删除旧 CLI 特例、专有工具协议、模拟按键控制和窗口自绘截图。生产 yoke/ 减少约 300 行。Docker 演示保留。
 3. [独立验收](15-qa.md)用通用工具验证中文输入与保存、单窗截图变化、同名替换拒读和进程退出。原来持视觉帧提交时出现旧帧，复测采取 AX 执行动作、截图独立核验。
 4. 真实模型从自然语言目标进入 DraftPad，对新窗口执行观察、填入随机中文、按 Save draft、按 Reopen。独立读到匹配的磁盘内容、AX 值和 Reopened 状态。第一次模型验收使用原有配对的 Helper。
 
