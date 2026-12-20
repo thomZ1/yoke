@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from .codex import preferences
 from .effort import effort_value
-from .imports import apply_imports, configure_mcp, desktop_mcp, local_devices
+from .imports import apply_imports, configure_mcp, default_desktop, desktop_mcp, local_devices
 from .providers import api_model, choose_provider
 
 
@@ -76,6 +76,8 @@ def configure(args, auth, warn):
     }
     requested = args.provider or cfg.get("provider") or cfg.get("default_provider")
     cfg["profile"] = args.desktop
+    if auto or cfg.get("computer", {}).get("native"):
+        default_desktop(cfg, warn)
     if cfg["standalone"]:
         requested = requested or "local"
         web = cfg.get("web", {})

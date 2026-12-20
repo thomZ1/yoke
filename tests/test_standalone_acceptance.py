@@ -116,6 +116,9 @@ def client(tmp_path):
             (cfg / "config.toml").write_text(f"""
 {standalone}
 provider="local"
+[computer]
+enabled=true
+local_apps=true
 [providers.local]
 base_url="http://127.0.0.1:{server.server_port}/v1"
 protocol="chat_completions"

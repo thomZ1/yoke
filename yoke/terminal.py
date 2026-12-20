@@ -178,7 +178,7 @@ class Terminal:
                 info += "\n目标  " + dump(target)
             info += "\n参数  " + dump(args)
         key = self.session.policy.grant_key(tool, args, target)
-        reusable = "observe" if isinstance(key, tuple) else bool(key)
+        reusable = bool(key)
         self.state.update(approval=info, scroll=0, reusable=reusable)
         self.progress("等待批准")
         try:

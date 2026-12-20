@@ -99,8 +99,6 @@ def computer_status(cfg, visible):
     from .ax import capabilities
 
     backends = []
-    if "computer_apps" in visible:
-        backends.append("YokeControl2 · 原生 Helper")
     if "computer_app_status" in visible:
         backends.append("macOS 应用")
     if "mcp__browser__browser_navigate" in visible:
@@ -110,9 +108,7 @@ def computer_status(cfg, visible):
     if any(name.startswith("mcp__computer-use__") for name in visible):
         backends.append("computer-use MCP")
     info = "\n电脑控制 · " + (" / ".join(backends) or "当前不可用")
-    if cfg.get("computer", {}).get("enabled") and cfg["computer"].get("native"):
-        info += "\nHelper 权限 · /computer 查看"
-    elif cfg.get("computer", {}).get("enabled"):
+    if cfg.get("computer", {}).get("enabled"):
         caps = capabilities()
         labels = {"accessibility": "设备控制 AX", "screen_capture": "屏幕录制", "post_event": "模拟输入"}
         info += "\n原生权限 · " + " · ".join(
