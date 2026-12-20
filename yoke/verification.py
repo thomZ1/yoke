@@ -70,36 +70,7 @@ async def verify_and_repair(tree, test, repair, emit):
         await repair(diagnostic)
 
 
-async def check_request(parent, tree, base, test, target):
-    from dataclasses import replace
-
-    from .local import _workspace_path
-    from .worktrees import _clean, _file
-
+def command(test):
     if not re.fullmatch(r"tests/test_[A-Za-z0-9_]+\.py", test):
         raise ValueError("仅支持 tests/test_*.py")
-    parts = _workspace_path(target, False)
-    if not target.endswith(".py") or any(p.lower().startswith(("test", ".")) for p in parts):
-        raise ValueError("仅可修复已有的非测试 Python 源文件")
-    shell = next(
-        (t for t in parent.policy.visible_tools() if t.name == "shell" and t.source == "builtin"), None
-    )
-    if shell is None:
-        raise ValueError("需要启用 macOS 沙箱 Shell")
-    for path in (test, target):
-        _clean(parent.cfg["workspace"], path)
-        if _file(tree, path).text != _file(parent.cfg["workspace"], path).text:
-            raise ValueError("工作区文件已改变")
-    scope = (
-        f"隔离副本 {base.decode()[:12]} · 只读离线测试最多两次 · 失败诊断将发送模型，仅允许修复 {target}"
-    )
-    approved = await parent.approve(
-        replace(shell, name="worktree.check", effect="read"), dict(command=command(test)), scope
-    )
-    parent.emit("worktree.approval", allowed=bool(approved))
-    if not approved:
-        raise ValueError("已拒绝验证，未执行测试")
-
-
-def command(test):
     return f"python3 -B -m unittest discover -s tests -p {test.split('/')[-1]} -v"

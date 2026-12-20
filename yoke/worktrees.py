@@ -159,6 +159,36 @@ async def _worker(parent, tree, prompt, approve, notes=None):
         parent.emit("agent.end", agent=role)
 
 
+async def check_request(parent, tree, base, test, target):
+    from dataclasses import replace
+
+    from .verification import command
+
+    run = command(test)
+    parts = _workspace_path(target, False)
+    if not target.endswith(".py") or any(p.lower().startswith(("test", ".")) for p in parts):
+        raise ValueError("仅可修复已有的非测试 Python 源文件")
+    shell = next(
+        (t for t in parent.policy.visible_tools() if t.name == "shell" and t.source == "builtin"), None
+    )
+    if shell is None:
+        raise ValueError("需要启用 macOS 沙箱 Shell")
+    for path in (test, target):
+        _clean(parent.cfg["workspace"], path)
+        original = _file(tree, path).text
+        if original is None or original != _file(parent.cfg["workspace"], path).text:
+            raise ValueError("工作区文件已改变")
+    scope = (
+        f"隔离副本 {base.decode()[:12]} · 只读离线测试最多两次 · 失败诊断将发送模型，仅允许修复 {target}"
+    )
+    approved = await parent.approve(
+        replace(shell, name="worktree.check", effect="read"), dict(command=run), scope
+    )
+    parent.emit("worktree.approval", allowed=bool(approved))
+    if not approved:
+        raise ValueError("已拒绝验证，未执行测试")
+
+
 async def develop(parent, goal, *, test=None, target=None):
     root = parent.cfg["workspace"]
     home = Path.home()
@@ -205,7 +235,7 @@ async def develop(parent, goal, *, test=None, target=None):
 
             verification = ""
             if test:
-                from .verification import check_request, verify_and_repair
+                from .verification import verify_and_repair
 
                 await check_request(parent, tree, proposal.base, test, target)
                 verification = await verify_and_repair(tree, test, implement, parent.emit)

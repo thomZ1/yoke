@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
-FACTORIES = {("edit", "writer"): ""}
+FACTORIES = {("edit", "writer"): "", ("agents", "_ParallelTool"): ""}
 
 
 def inventory(root=ROOT):
@@ -41,10 +41,10 @@ def missing(names, document):
     current = document.split("## 排障与缺口", 1)[0]
     covered = {code.split(" ")[0] for code in re.findall(r"`([^`\n]+)`", current)}
     return sorted(
-        name for name in names
-        if name not in covered and not (
-            name.startswith("yoke ") and re.search(r"`" + re.escape(name) + r"(?= |`)", current)
-        )
+        name
+        for name in names
+        if name not in covered
+        and not (name.startswith("yoke ") and re.search(r"`" + re.escape(name) + r"(?= |`)", current))
     )
 
 

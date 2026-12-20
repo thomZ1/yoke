@@ -158,3 +158,37 @@ async def test_publish_does_not_claim_concurrent_edit(ui, tmp_path, monkeypatch)
         await manage(ui, ["apply", proposal.token])
     assert not proposal.published
     assert (tmp_path / "source").read_text() == "user edit"
+
+
+async def test_check_requires_shell_and_explicit_approval(ui, tmp_path, monkeypatch):
+    from yoke import verification
+    from yoke.tools import Tool
+
+    path = tmp_path / "tests/test_feature.py"
+    path.parent.mkdir()
+    path.write_text("original")
+    (tmp_path / "feature.py").write_text("before")
+    ui.git("add", "tests/test_feature.py", "feature.py")
+    ui.git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "fixture")
+    cmd = ["check", "tests/test_feature.py", "feature.py", "fix"]
+    with pytest.raises(ValueError, match="Shell"):
+        await manage(ui, cmd)
+    ui.session.tools.append(Tool("shell", "", {}, "write", AsyncMock()))
+    ui.session.approve.return_value = False
+    run = AsyncMock()
+    monkeypatch.setattr(verification.runner, "run", run)
+    with pytest.raises(ValueError, match="拒绝"):
+        await manage(ui, cmd)
+    run.assert_not_awaited()
+    assert not getattr(ui.session, "proposal", None)
+    with pytest.raises(ValueError, match="非测试"):
+        await manage(ui, ["check", cmd[1], cmd[1], "fix"])
+    assert path.read_text() == "original"
+
+
+@pytest.mark.parametrize("name", ["test.py", "tests/../target.py", "tests/test_x.py; false"])
+def test_verify_only_selects_safe_paths(name):
+    from yoke.verification import command
+
+    with pytest.raises(ValueError):
+        command(name)

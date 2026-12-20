@@ -62,7 +62,7 @@ class Events:
                     ):
                         pending.discard(key)
         if pending:
-            (warning or warn)(f"历史审计有 {len(pending)} 项操作结果未确认，重试前请核对 {self.path}")
+            (warning or warn)(f"Check {len(pending)} unresolved actions in {self.path} before retrying")
 
     def __call__(self, event, **data):
         if event == "turn.start":
