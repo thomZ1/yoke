@@ -256,6 +256,7 @@ def render(state, width, height):
             and not panel
             and not state.get("busy")
             and state.get("provider")
+            and not state.get("command_failed")
             and all(kind == "error" for kind, _ in state["history"])
         ):
             body.extend(welcome(state, width, free))

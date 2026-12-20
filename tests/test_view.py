@@ -97,3 +97,9 @@ def test_guide_page_and_word_boundaries():
 def test_warning_does_not_displace_welcome():
     view = plain(render(HOME | dict(history=[("error", "Check 1 unresolved action")]), 74, 19))
     assert "Check 1 unresolved action" in view and "/permissions" in view
+
+
+def test_failure_does_not_reintroduce_welcome():
+    state = HOME | dict(history=[("error", "目标已改变")], command_failed=True)
+    view = plain(render(state, 74, 19))
+    assert "目标已改变" in view and "/permissions" not in view

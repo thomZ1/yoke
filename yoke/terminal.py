@@ -324,6 +324,8 @@ class Terminal:
                     if isinstance(exc, Stop)
                     else (str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
                 )
+                if text:
+                    self.state["command_failed"] = True
                 self.warn(f"操作未完成 · {reason}")
                 self.progress("保留原会话" if self.session else "未连接 · /model 选择模型")
             finally:
