@@ -18,7 +18,7 @@ COMMANDS = {
     "skills": "选择下次请求使用的技能",
     "status": "查看工作区和会话配置",
     "context": "查看上下文占用",
-    "memory": "查看当前项目记忆 · add 内容 / clear",
+    "memory": "查看当前项目记忆 · add 内容 / stats 查看用量 / clear",
     "fork": "从当前对话创建命名分支",
     "hooks": "查看或切换外部插件",
     "computer": "电脑控制与授权",

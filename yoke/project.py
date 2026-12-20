@@ -71,9 +71,11 @@ class Project:
 
     def change(self, args):
         if not args:
-            return self.notes or "暂无项目记忆 · /memory add 内容 · /memory clear"
+            return self.notes or "暂无项目记忆 · /memory add 内容 · /memory stats · /memory clear"
+        if args == ["stats"]:
+            return f"已用 {len(self.notes.encode('utf-8'))}/4096 字节"
         if args != ["clear"] and (args[0] != "add" or len(args) < 2):
-            raise ValueError("/memory add 内容 · /memory clear")
+            raise ValueError("/memory add 内容 · /memory stats · /memory clear")
         root = self.path.parent
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if root.is_symlink() or root.stat().st_mode & 0o077:
