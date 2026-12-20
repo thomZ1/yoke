@@ -64,9 +64,16 @@ localhost_ports = [8000]
 
 [设计与边界](docs/11-project-shell.md) · [验收和复测方法](docs/12-project-stories.md) · [独立测试记录](docs/project-qa.md)
 
+### 需要跨轮执行的任务
+
+- `yoke chat --session demo` 启动后输入 `/task start 修复失败测试 | 复现 | 修复 | 复测`。同名会话可在同一目录、路由恢复。[检查点与重试](docs/20-checkpoints.md)
+- `/jobs` 查看当前会话的后台进程，`/jobs logs ID` 读日志，`/jobs stop ID` 关闭。可在本机回环地址运行 [WSGI 预览](docs/19-jobs.md)。
+- 在可信 Git 仓库根目录输入 `/worktree start 目标和文件路径`，独立开发和只读审查后，先 `/worktree diff` 核对，再手动确认应用。[隔离开发和撤销](docs/22-worktree.md)
+- [14 项验收基准](docs/23-benchmark.md)记录实际任务、受阻路径与复跑入口。
+
 ### macOS 电脑控制
 
-在 macOS 安装 Cua Driver 和 `python -m pip install -e '.[macos]'`，将设备控制、录屏权限授予 Cua Driver。直接启动 `yoke`，在 Build + workspace 下查看 `/computer` 和 `/tools`。默认按一次用户任务联合申请应用权限，敏感或不确定的操作另行确认或拒绝。用 `/computer mode` 选择策略，详见[桌面授权](docs/macos.md)。窗口内容可能发送给当前模型。
+在 macOS 安装 Cua Driver 和 `python -m pip install -e '.[macos]'`，将设备控制、录屏权限授予 Cua Driver。直接启动 `yoke`，在 Build + workspace 下查看 `/computer` 和 `/tools`。默认按一次用户任务联合申请应用权限，敏感或不确定的操作另行确认或拒绝。按 Ctrl+G 接管，输入 `/computer resume` 交还。用 `/computer mode` 选择策略，详见[桌面授权](docs/macos.md)。窗口内容可能发送给当前模型。
 
 [控制范围与授权](docs/macos.md) · [技术设计](docs/07-macos-design.md) · [实测记录](docs/08-macos-stories.md)
 
