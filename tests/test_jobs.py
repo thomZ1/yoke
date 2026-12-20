@@ -89,3 +89,60 @@ async def test_tail_is_bounded_and_independent_of_poll(tmp_path, monkeypatch):
         result = await tools["process_poll"](key)
         assert result["truncated"] and "END" not in result["stdout"]
         assert not (await tools["process_list"]())["jobs"]
+
+
+@pytest.mark.skipif(
+    not sandbox.available() or os.getenv("YOKE_SHELL_TEST") != "1", reason="requires local Seatbelt"
+)
+async def test_sigkill_owner_releases_jobs(tmp_path):
+    import sys
+    from pathlib import Path
+
+    (tmp_path / "preview.py").write_text("""import os
+def application(environ, start):
+    start("200 OK", [("Content-Type", "text/plain")])
+    return [str(os.getpid()).encode()]
+""")
+    owner = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        """
+import asyncio, sys
+from contextlib import AsyncExitStack
+from pathlib import Path
+from yoke.runner import process_tools
+async def main():
+    async with AsyncExitStack() as stack:
+        jobs = {t.name:t.handler for t in process_tools(Path(sys.argv[1]), stack)}
+        await jobs['process_start']('echo $$ > pid; echo "$TMPDIR" > scratch; exec sleep 60')
+        service = await jobs['process_serve']('preview:application',0)
+        print(service['url'],flush=True)
+        await asyncio.sleep(60)
+asyncio.run(main())
+""",
+        str(tmp_path.resolve()),
+        stdout=asyncio.subprocess.PIPE,
+    )
+    try:
+        async with asyncio.timeout(10):
+            url = (await owner.stdout.readline()).decode().strip()
+            async with httpx.AsyncClient(trust_env=False) as client:
+                response = await client.get(url)
+            pids = [int(response.text), int((tmp_path / "pid").read_text())]
+            scratch = Path((tmp_path / "scratch").read_text().strip())
+            assert scratch.is_dir()
+    finally:
+        if owner.returncode is None:
+            owner.kill()
+        await owner.wait()
+    for pid in pids:
+        async with asyncio.timeout(5):
+            while True:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                await asyncio.sleep(0.05)
+    assert not scratch.exists()
+    with pytest.raises(OSError):
+        await asyncio.open_connection("127.0.0.1", urlsplit(url).port)

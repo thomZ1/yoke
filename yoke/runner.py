@@ -7,9 +7,10 @@ import os
 import secrets
 import signal
 import socket
+import sys
 import tempfile
 import time
-from contextlib import asynccontextmanager, nullcontext, suppress
+from contextlib import ExitStack, asynccontextmanager, suppress
 from pathlib import Path
 
 from . import loopback, sandbox
@@ -44,11 +45,34 @@ class Output:
         return text, short
 
 
+# A single-threaded isolated launcher forks a watcher in the new job group.
+# Only Yoke owns the pipe writer. EOF also covers SIGKILL, without a PID lookup.
+_GUARD = """
+import os, signal, sys, shutil
+lease = int(sys.argv[1])
+if os.fork():
+    os.close(lease)
+    os.execv(sys.argv[4], sys.argv[4:])
+for fd in (0, 1, 2, int(sys.argv[2])):
+    if fd >= 0:
+        os.close(fd)
+try:
+    os.read(lease, 1)
+    shutil.rmtree(sys.argv[3], ignore_errors=True)
+finally:
+    os.killpg(0, signal.SIGKILL)
+"""
+
+
 @asynccontextmanager
 async def _spawn(
     root, command, *, interactive=False, extra_env=None, scratch=None, listener=None, **options
 ):
-    with nullcontext(scratch) if scratch else tempfile.TemporaryDirectory(prefix="yoke-") as scratch:
+    with ExitStack() as stack:
+        if scratch is None:
+            scratch = stack.enter_context(tempfile.TemporaryDirectory(prefix="yoke-"))
+        elif interactive:
+            raise ValueError("Background jobs need private scratch space")
         temp = Path(scratch).resolve()
         env = dict(
             PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
@@ -68,6 +92,22 @@ async def _spawn(
             fds = (listener.fileno(),)
             options["listener_fd"] = listener.fileno()
         argv = await asyncio.to_thread(sandbox.argv, root, temp, command, **options)
+        if interactive:
+            lease, writer = os.pipe()
+            stack.callback(os.close, lease)
+            stack.callback(os.close, writer)
+            argv = [
+                sys.executable,
+                "-I",
+                "-S",
+                "-c",
+                _GUARD,
+                str(lease),
+                str(fds[0] if fds else -1),
+                str(temp),
+                *argv,
+            ]
+            fds += (lease,)
         launch = asyncio.create_task(
             asyncio.create_subprocess_exec(
                 *argv,
