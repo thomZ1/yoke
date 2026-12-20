@@ -12,7 +12,7 @@ from urllib.parse import unquote
 _SECRET = re.compile(
     r"(?i)(?:password|passwd|pwd|secret|token|api[_ -]?key|authorization|密码|密钥|口令|令牌)"
     r"""["']?\s*[:=：]\s*\S|\bbearer\s+\S|-----BEGIN [^-]*PRIVATE KEY-----"""
-    r"|(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|AIza)[\w-]{6,}"
+    r"|(?<![a-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|AIza)[\w-]{6,}"
     r"|://[^/\s:]+:[^/\s]+@|\beyJ[\w-]+\.[\w-]+\.[\w-]+"
 )
 _ENCODED = re.compile(r"[A-Za-z0-9_+/-]{12,}={0,2}")
@@ -53,12 +53,19 @@ class Guard:
             raise ValueError("检测到疑似凭据，已拒绝。请勿保存秘密，使用 /memory audit 检查历史记录")
 
 
-def file_source(label):
+def file_source(label, root):
     if label.startswith("file:"):
         return label[5:]
     if "/" in label or label.startswith(".") or Path(label).suffix:
         return label
-    return None
+    try:
+        (root / label).lstat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        # Inaccessible files cannot be treated as ordinary labels.
+        return label
+    return label
 
 
 def digest(root, name):

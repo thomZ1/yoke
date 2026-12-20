@@ -364,5 +364,28 @@ def test_guides_replace_each_other_and_preserve_history(terminal):
     assert len(rows(t.posts)) == 2
 
 
+def test_memory_checks_reach_terminal_and_wire(terminal, tmp_path):
+    t = terminal
+    source = tmp_path / "lab" / "VERSION"
+    source.write_text("one")
+    t.send("/memory add password=demo-only\r")
+    t.see("检测到疑似凭据")
+    assert not list((tmp_path / ".local/state/yoke/memory").glob("*.txt"))
+    t.send("/memory propose VERSION Orchid 版本标记\r")
+    t.see("已提交候选")
+    t.send("/memory confirm 1\r")
+    t.see("已确认 #1")
+    t.ask("Orchid中文")
+    assert "版本标记" in rows(t.posts)[-1][1]["input"][0]["content"]
+    source.write_text("two")
+    t.resize(72, 22)
+    t.send("/memory audit\r")
+    t.see("来源已变化")
+    t.resize(112, 30)
+    t.ask("Orchid复核")
+    assert "版本标记" not in rows(t.posts)[-1][1]["input"][0]["content"]
+    assert "demo-only" not in t.posts.read_text()
+
+
 if __name__ == "__main__":
     simulate()

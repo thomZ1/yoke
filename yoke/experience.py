@@ -102,12 +102,15 @@ class Experience:
             return "疑似凭据"
         raw = row["bindings"] if "bindings" in row.keys() else None
         if raw is None:
-            if file_source(row["source"]) is not None or re.fullmatch("[0-9a-f]{12}", row["source"]):
+            if file_source(row["source"], self.root) is not None or re.fullmatch(
+                "[0-9a-f]{12}", row["source"]
+            ):
                 return "旧来源未核验"
             return None
         try:
             files = json.loads(raw)
-            if not isinstance(files, dict) or (file_source(row["source"]) is not None and not files):
+            source = file_source(row["source"], self.root)
+            if not isinstance(files, dict) or (source is not None and source not in files):
                 return "来源未核验"
             for name, expected in files.items():
                 if digest(self.root, name) != expected or (tree and digest(tree, name) != expected):
@@ -169,7 +172,7 @@ class Experience:
                 files = verified
                 if not files or any(digest(self.root, k) != v for k, v in files.items()):
                     raise ValueError("验证后来源已变化，请重新验证")
-            elif (name := file_source(source)) is not None:
+            elif (name := file_source(source, self.root)) is not None:
                 files[name] = digest(self.root, name)
             with self._open(create=True) as db:
                 ident = db.execute(
