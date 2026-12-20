@@ -71,6 +71,8 @@ async def verify_and_repair(tree, test, repair, emit):
 
 
 async def check_request(parent, tree, base, test, target):
+    from dataclasses import replace
+
     from .local import _workspace_path
     from .worktrees import _clean, _file
 
@@ -91,7 +93,9 @@ async def check_request(parent, tree, base, test, target):
     scope = (
         f"隔离副本 {base.decode()[:12]} · 只读离线测试最多两次 · 失败诊断将发送模型，仅允许修复 {target}"
     )
-    approved = await parent.approve(shell, dict(command=command(test)), scope)
+    approved = await parent.approve(
+        replace(shell, name="worktree.check", effect="read"), dict(command=command(test)), scope
+    )
     parent.emit("worktree.approval", allowed=bool(approved))
     if not approved:
         raise ValueError("已拒绝验证，未执行测试")

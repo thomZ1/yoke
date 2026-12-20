@@ -7,6 +7,7 @@ import re
 import sqlite3
 import stat
 import time
+import unicodedata
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -75,6 +76,7 @@ class Experience:
             yield db
 
     def _find(self, query, active=False):
+        query = unicodedata.normalize("NFKC", query)
         terms = _terms(query)
         sql = "SELECT * FROM experience"
         params = ()
@@ -86,7 +88,7 @@ class Experience:
             if db is None:
                 return []
             for row in db.execute(sql, params):
-                text = (row["source"] + " " + row["content"]).casefold()
+                text = unicodedata.normalize("NFKC", row["source"] + " " + row["content"]).casefold()
                 score = len(terms & _terms(text))
                 if query and query.casefold() in text:
                     score += len(terms) + 1
