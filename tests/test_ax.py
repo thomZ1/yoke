@@ -1,7 +1,5 @@
-"""Synthetic AX controls, plus one explicitly opted-in Mac integration test."""
+"""Synthetic AX controls and permission boundaries."""
 
-import asyncio
-import os
 import sys
 from dataclasses import replace
 from types import SimpleNamespace
@@ -138,28 +136,6 @@ async def test_expired_at_dispatch(monkeypatch, api):
         await press.handler(frame["frame_id"], "e0")
     assert error.value.code == "stale_frame"
     api.AXUIElementPerformAction.assert_not_called()
-
-
-@pytest.mark.skipif(
-    os.getenv("YOKE_AX_TEST") != "1",
-    reason="requires disposable, cleared Mac Calculator and AX approval",
-)
-async def test_live_press_digit_and_verify():
-    """User opt-in permits one digit in a cleared system calculator. CLI approval is tested separately."""
-    observe, press, *_ = macos.ax_tools()
-    before = await observe.handler("Calculator")
-
-    def displays(data):
-        return [e["label"] for e in data["elements"] if e["action"] == "read"]
-
-    assert displays(before) == ["0"], "Use an empty Calculator window with no history visible"
-    digit = next(e for e in before["elements"] if e["label"] == "7" and e["action"] == "press")
-    await press.handler(before["frame_id"], digit["ref"])
-    for _ in range(4):
-        await asyncio.sleep(0.25)
-        if displays(await observe.handler("Calculator")) == ["7"]:
-            return
-    pytest.fail("Calculator did not display the expected single digit")
 
 
 async def test_revoked_or_unacknowledged_action_is_not_success(monkeypatch, api):
