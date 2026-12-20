@@ -85,6 +85,11 @@ def web_tools(cfg):
     key = os.getenv(cfg.get("api_key_env", "BRAVE_SEARCH_API_KEY"))
     fixture = callable(cfg.get("_search")) and callable(cfg.get("_fetch"))
     hosted = cfg.get("_hosted") or cfg.get("_codex")
+    original = cfg.get("fetch_original", False)
+    if not isinstance(original, bool) or (
+        original and (not hosts or not isinstance(cfg["fetch_hosts"], list))
+    ):
+        raise ValueError("web.fetch_original requires explicit fetch_hosts")
     mode = hosted.search if hosted else ("fixture" if fixture else "live")
 
     async def search(query, limit):
@@ -128,7 +133,7 @@ def web_tools(cfg):
 
     async def fetch(result_id):
         url = target(result_id)
-        if hosted:
+        if hosted and not original:
             return dict(
                 url=url,
                 text=await hosted.extract(url),
@@ -149,7 +154,9 @@ def web_tools(cfg):
         )
 
     description = (
-        "Hosted page summary, not original HTML." if hosted else "Read a web_search result by id."
+        "Hosted page summary, not original HTML."
+        if hosted and not original
+        else "Read original page text by web_search result id over HTTPS."
     )
     return [
         Tool("web_search", "Search web, limit 1-5.", schema(query=str, limit=int), "network", search),

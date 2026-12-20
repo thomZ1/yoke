@@ -130,3 +130,25 @@ async def test_unverified_actions():
     ):
         with pytest.raises(ToolError):
             await HostedSearch(AsyncMock(return_value=items)).lookup("test", 1)
+
+
+async def test_explicit_original_fetch_never_uses_summary(monkeypatch):
+    hosted = SimpleNamespace(
+        search="hosted",
+        lookup=AsyncMock(
+            return_value=[
+                dict(title="OK", url="https://example.org/path"),
+                dict(title="Other", url="https://other.example.org/"),
+            ]
+        ),
+        extract=AsyncMock(),
+    )
+    with pytest.raises(ValueError):
+        web_tools(dict(_hosted=hosted, fetch_original=True))
+    search, fetch = web_tools(dict(_hosted=hosted, fetch_original=True, fetch_hosts=["example.org"]))
+    rows = (await search.handler("name", 2))["results"]
+    with pytest.raises(ToolError):
+        await fetch.handler(rows[1]["id"])
+    monkeypatch.setattr("yoke.web.request", lambda url: "<p>source</p>")
+    assert (await fetch.handler(rows[0]["id"]))["text"].strip() == "source"
+    hosted.extract.assert_not_awaited()
