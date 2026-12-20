@@ -47,14 +47,18 @@ def fit(text, width, *, tail=False):
     return text
 
 
-def wrap(text, width):
+def wrap(text, width, *, paths=False):
     width = max(2, width)
     for line in clean(text).split("\n"):
         start = used = 0
         for i, char in enumerate(line):
             if used + cells(char) > width:
-                yield line[start:i]
-                start, used = i, 0
+                # Keep the last directory component legible in narrow approvals.
+                split = line.rfind("/", start, i) + 1 if paths else 0
+                if split <= start or cells(line[split : i + 1]) > width // 2:
+                    split = i
+                yield line[start:split]
+                start, used = split, cells(line[split:i])
             used += cells(char)
         yield line[start:]
 
@@ -179,12 +183,12 @@ def choices(s, width, height):
 
 def scroll_limit(s, width, height):
     if s.get("approval"):
-        return max(0, len(list(wrap(s["approval"], width - 6))) - max(1, height - 3))
+        return max(0, len(list(wrap(s["approval"], width - 6, paths=True))) - max(1, height - 3))
     return max(0, len(timeline(s, width)) - max(0, height - 2))
 
 
 def approval(s, width, height):
-    details = list(wrap(s["approval"], width - 6))
+    details = list(wrap(s["approval"], width - 6, paths=True))
     count = max(1, height - 3)
     offset = min(max(0, s.get("scroll", 0)), max(0, len(details) - count))
     nav = f"  PgUp/PgDn  {offset + 1}–{offset + count}/{len(details)}" if len(details) > count else ""
