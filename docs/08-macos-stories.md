@@ -40,16 +40,9 @@
 | 纯视觉随机数 | Terra 分别读取原生 AppKit 和 Docker 的 PNG。只发截图和提问，两次均逐字匹配随机生成的八位字符。没有采集其他应用画面。 |
 | 三正三反 | Terra 分别在 AppKit 和 Docker 各跑六轮。Orchid、Lily、Rose 当天稳定版均只保存一次并重开核对，前一天的反例均在输入前停止且无文件。使用真实模型、Skill、临时文件、stdio MCP、窗口和磁盘，搜索结果与发行页为固定测试数据。 |
 
-### 复测入口
+### 当前验收入口
 
-在已安装依赖的项目根目录运行。原生窗口测试会打开临时窗口，Docker 需要 yoke-draftpad:local，Terra 测试会使用套餐额度。验收脚本仅向模型发送合成数据和实验窗口截图。
-
-```sh
-YOKE_COCOA_TEST=1 YOKE_NATIVE_TEST=1 python -m pytest -q tests/test_cocoa.py tests/test_desktop.py
-YOKE_LIVE_PROVIDER=chatgpt YOKE_MODEL=gpt-6.1-terra YOKE_LIVE_DESKTOP=docker YOKE_MODEL_TEST=1 YOKE_STORY_TEST=1 python -m pytest -q tests/test_live.py -k 'auto_skill or pixels_without_text or six_runs'
-```
-
-将 YOKE_LIVE_DESKTOP 改成 pad 可用自有窗口。去掉 YOKE_LIVE_PROVIDER 会选择原始 API Key 路径，请先核对密钥和模型。真实终端复测前查看 [Mac 控制边界](macos.md) 和 [独立模型说明](providers.md)。
+以上为历史记录。旧桌面实验已退出测试套件。当前使用 [Cua Driver](macos.md)，详见[真实窗口验收](19-qa.md)。
 
 ### 回归与单独验收
 

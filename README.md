@@ -227,14 +227,13 @@ python -m pytest -q
 python -m pytest -q tests/test_story.py
 ```
 
-主套件使用临时目录、模拟模型、本机回环 HTTP、真实 stdio 服务和受控替身。回环测试需要能监听 127.0.0.1 临时端口。仅在确认可调用相应服务后启用以下测试。真实模型测试会产生 API 费用，综合测试会向模型发送合成的项目资料及隔离应用截图。
+默认回归不需要模型密钥、Docker 或本地推理服务。桌面主路径使用 Cua Driver，见[窗口核验](docs/19-qa.md)和[滚动与拖选](docs/19-gestures.md)。离线测试仍覆盖桌面动作、权限和错误处理。
+
+七项外部服务测试默认不选中。仅在需要验证对应服务并确认费用后开启。以下两项分别需要 Responses 模型配置和 Brave 搜索凭据。
 
 ```sh
 YOKE_MODEL_TEST=1 python -m pytest -q tests/test_live.py -k auto_skill
 YOKE_SEARCH_TEST=1 python -m pytest -q tests/test_live.py -k search
-docker build -t yoke-draftpad:local -f Dockerfile.desktop .
-YOKE_NATIVE_TEST=1 python -m pytest -q tests/test_desktop.py -k native
-YOKE_STORY_TEST=1 python -m pytest -q tests/test_live.py -k 'six_runs or pixels_without_text'
 ```
 
-最后一项要求模型从纯截图读出随机字符串，再用真实模型、真实 MCP、隔离桌面和固定网页数据跑三组正反例。真实搜索另行测试。详见[验收记录](docs/acceptance.md)、[原始用户故事](docs/02-harness-acceptance.md)和[设计稿](docs/01-python-cli-harness.md)。设计稿描述初始目标，实际支持范围以上述实现及验收证据为准。
+详见[验收记录](docs/acceptance.md)、[原始用户故事](docs/02-harness-acceptance.md)和[设计稿](docs/01-python-cli-harness.md)。设计稿描述初始目标，实际支持范围以上述实现及验收证据为准。

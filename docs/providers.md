@@ -79,7 +79,6 @@ enabled = false
 HF_HUB_OFFLINE=1 mlx_lm.server --model /absolute/path/to/model --host 127.0.0.1 --port 8080 --chat-template-args '{"enable_thinking":false}'
 # 在另一个终端进入 Yoke 项目
 yoke run --standalone --workspace examples --sandbox strict 'Call read_file with path project.json and return the value of the project field.'
-YOKE_LOCAL_TEST=1 python -m pytest -q tests/test_independence.py -k random_file
 ```
 
 本地模型需要能生成标准函数调用并正确处理工具回填。小模型的工具选择和多步任务能力需要逐项检查。Chat Completions 适配器只发送文本，可使用结构化 AX。macOS 视觉操作需图像兼容的 Responses 模型。手动配置的第三方 Responses 模型需显式声明 `vision = true`。独立检索可用 [Brave 配置](../README.md) 或自己的 MCP，默认不提供免费搜索服务。

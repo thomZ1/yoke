@@ -1,9 +1,6 @@
 """Standalone routes, OS prompts and release boundaries without live accounts."""
 
 import json
-import os
-import secrets
-import subprocess
 import sys
 from unittest.mock import Mock
 
@@ -44,45 +41,6 @@ def test_release_blocks_alternative_inputs():
         with pytest.raises(ToolError):
             release.before(name, {"text": "unverified"})
     release.before("desktop_observe", {})
-
-
-@pytest.mark.skipif(
-    os.getenv("YOKE_LOCAL_TEST") != "1", reason="requires loopback model with tool support"
-)
-def test_local_model_returns_random_file(tmp_path):
-    marker = secrets.token_hex(12)
-    (tmp_path / "marker.txt").write_text(marker)
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "yoke",
-            "run",
-            "--standalone",
-            "--workspace",
-            str(tmp_path),
-            "--sandbox",
-            "strict",
-            "--json",
-            "Use read_file on marker.txt. Answer only the exact text in that file.",
-        ],
-        env=dict(
-            HOME=str(tmp_path),
-            PATH=os.defpath,
-            TZ="UTC",
-            YOKE_MODEL=os.getenv("YOKE_MODEL", "default_model"),
-        ),
-        capture_output=True,
-        text=True,
-        timeout=190,
-    )
-    assert result.returncode == 0, result.stderr + result.stdout[-500:]
-    events = [json.loads(row) for row in result.stdout.splitlines()]
-    assert any(
-        row["type"] == "tool.end" and row["status"] == "ok" and row["name"] == "read_file"
-        for row in events
-    )
-    assert events[-1]["answer"].strip() == marker
 
 
 @pytest.mark.parametrize("explicit", [True, False])

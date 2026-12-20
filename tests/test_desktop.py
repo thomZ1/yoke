@@ -1,9 +1,5 @@
-import os
-import tempfile
 import unittest
 from base64 import b64decode
-from contextlib import AsyncExitStack
-from pathlib import Path
 
 from yoke.core import ToolError
 from yoke.desktop import FakeDesktop, desktop_tools
@@ -86,20 +82,3 @@ class DesktopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exc.exception.code, "unknown")
         self.assertTrue(exc.exception.terminal)
         self.assertEqual((driver.save_count, driver.disk), (1, "test"))
-
-    @unittest.skipUnless(os.environ.get("YOKE_NATIVE_TEST") == "1", "requires prebuilt Docker lab")
-    async def test_native(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            for offset, scale in ((15, 1.2), (100, 1.8)):
-                async with AsyncExitStack() as stack:
-                    output = Path(tmp) / str(offset)
-                    tools = handlers(dict(_stack=stack, offset=offset, scale=scale, output=output))
-                    line = f"project | version-{offset}"
-                    filled = await fill(tools, line)
-                    self.assertEqual(filled["text"], line)
-                    saved = await click(tools, filled, "save")
-                    self.assertEqual(output.read_text(), line)
-                    await click(tools, saved, "reopen")
-                    final = await tools["observe"]()
-                    self.assertTrue(final["saved"] and final["reopened"])
-                    self.assertEqual((final["text"], final["save_count"], final["publish_count"]), (line, 1, 0))
