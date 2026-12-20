@@ -201,6 +201,8 @@ class Terminal:
     async def switch(self, args):
         route = Route(args, self)
         session = await route.open()
+        if self.session:
+            session.policy.takeover = self.session.policy.takeover
         old = self.route
         self.route, self.session, self.args = route, session, args
         self.next_skill = None

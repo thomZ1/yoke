@@ -49,7 +49,10 @@ def _file(root, path, change=None):
     with _directory(root, parts[:-1]) as folder:
         if change:
             _commit(folder, parts[-1], *change)
-        return _read(folder, parts[-1])
+        actual = _read(folder, parts[-1])
+        if change and (actual.text, actual.mode) != (change[1].text, change[1].mode):
+            raise ValueError("检测到并发修改，保留外部内容 · " + path)
+        return actual
 
 
 def _clean(root, path):
@@ -248,8 +251,7 @@ async def manage(ui, args):
         action = "undo" if proposal.published else "apply"
         ui.note(
             proposal.diff
-            + "\n独立审查 · "
-            + proposal.review
+            + ("\n独立审查 · " + proposal.review if cmd == "start" else "")
             + f"\n/worktree {action} {proposal.token} · /worktree discard {proposal.token}"
         )
     except (ToolError, OSError, subprocess.TimeoutExpired) as exc:

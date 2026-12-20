@@ -103,7 +103,10 @@ class Session:
                 "Respect sandbox denials. Never switch tools to bypass restrictions. "
             )
         if any(name.endswith("__browser_snapshot") for name in available):
-            rules += "After browser navigation, use browser_snapshot if the requested page content is missing. "
+            rules += (
+                "After navigation, if content is missing, call browser_snapshot with no arguments. "
+                "Never guess target references. "
+            )
         if "web_search" in available:
             rules += (
                 "For current events, ambiguous product names, versions or explicit lookup requests, "

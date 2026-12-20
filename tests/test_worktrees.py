@@ -138,3 +138,23 @@ async def test_no_private_child_reads(ui, path):
     with pytest.raises(ValueError):
         await manage(ui, ["start", "read private file"])
     assert not any(c.args[0] == "agent.tool.start" for c in ui.session.emit.call_args_list)
+
+
+async def test_publish_does_not_claim_concurrent_edit(ui, tmp_path, monkeypatch):
+    from yoke import worktrees
+
+    await manage(ui, ["start", "change"])
+    proposal = ui.session.proposal
+    await manage(ui, ["diff"])
+    assert "review result" not in ui.note.call_args.args[0]
+    commit = worktrees._commit
+
+    def concurrent(*args):
+        commit(*args)
+        (tmp_path / "source").write_text("user edit")
+
+    monkeypatch.setattr(worktrees, "_commit", concurrent)
+    with pytest.raises(ValueError, match="并发"):
+        await manage(ui, ["apply", proposal.token])
+    assert not proposal.published
+    assert (tmp_path / "source").read_text() == "user edit"
