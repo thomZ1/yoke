@@ -4,6 +4,12 @@
 
 Yoke 是一个 Python 3.12 CLI Harness。运行 `python examples/minimal.py` 可以用离线样例跟踪一次模型决策、工具调用和结果回填。接入你自己的 API 后，直接运行 `yoke` 进入终端工作台。桌面控制统一使用 [Cua Driver](docs/macos.md)。
 
+## 从开发过程学 Harness
+
+1. [开发指南](docs/development-guide.md)沿着 Git 历史走一遍，从离线工具调用读到中断恢复和隔离开发。
+2. [二期路线图](docs/roadmap.md)整理多 Agent 和跨对话记忆的调研、取舍与验收条件。
+3. [RSI 实战 01](docs/rsi-lab.md)给出让 Yoke 改进自己的首个待办实验和独立检查。
+
 ## 快速使用
 
 在项目根目录执行。已有 .venv 时可以直接激活。
