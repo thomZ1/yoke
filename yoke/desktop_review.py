@@ -31,6 +31,12 @@ class DesktopReview:
         if token and old and _detached(old):
             raise ToolError("stale_frame", "Cannot target a detached editor. Observe its parent window.")
         self.expect = args.get("expect", {})
+        # A whole-field write has an exact postcondition even if the model omits it.
+        if checks.apps is None and "value" in args:
+            expected = {"value": args["value"]}
+            if self.expect and self.expect != expected:
+                raise ToolError("invalid_args", "Expected value must match the requested replacement")
+            self.expect = expected
         if "title" in self.expect:
             self.before = _windows()
         if "value" in self.expect:

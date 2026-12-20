@@ -77,3 +77,42 @@ async def test_two_apps_and_denials(monkeypatch, mode, approvals, tmp_path):
         assert not s.policy.desktop.grants
     finally:
         s.policy.desktop.reset()
+
+
+async def test_one_prompt_twenty_observations_and_fresh_turn(monkeypatch, tmp_path):
+    """Exercise real Session.turn, only model responses and desktop I/O are simulated."""
+    monkeypatch.setattr("yoke.desktop_policy._lock", lambda: (tmp_path / "lock").open("w"))
+    monkeypatch.setattr(desktop_apps, "resolve", lambda app: app)
+    cfg = dict(zone=ZoneInfo("UTC"), workspace=tmp_path, mcp={"computer-use": DynamicDesktop()})
+    request = desktop_apps.app_tools()[1]
+    seen = AsyncMock(return_value={})
+    read = Tool(
+        "mcp__computer-use__get_window_state",
+        "Read scoped window",
+        schema(pid=int),
+        "screen",
+        seen,
+        "mcp:computer-use",
+        lambda pid: dict(bundle_id=f"demo.app{pid}", pid=pid, window_id=pid, launched="now"),
+    )
+    approve = AsyncMock(side_effect=[True, False])
+    s = Session(cfg, None, [], None, Mock(), approve, external=[request, read])
+
+    def call(tool, cid, **args):
+        return dict(type="function_call", name=tool.name, call_id=str(cid), arguments=json.dumps(args))
+
+    apps = [dict(app=f"demo.app{i}", access="observe") for i in [1, 2]]
+    batches = [[call(read, i + j, pid=j + 1) for j in range(2)] for i in range(0, 20, 2)]
+    s.memory.request = AsyncMock(
+        side_effect=[
+            [call(request, "grant", apps=apps)],
+            *batches,
+            [dict(type="message", content=[dict(type="output_text", text="ok")])],
+            [call(request, "again", apps=apps)],
+        ]
+    )
+    assert await s.turn("read both") == (0, "ok")
+    assert approve.await_count == 1 and seen.await_count == 20
+    assert not s.policy.desktop.grants and s.policy.desktop.lock is None
+    assert await s.turn("read both again") == (3, "denied")
+    assert approve.await_count == 2 and seen.await_count == 20

@@ -66,3 +66,22 @@ def test_noninteractive_auto_does_not_grant_desktop():
     session = SimpleNamespace(cfg={"_desktop_noninteractive": True}, policy=SimpleNamespace(desktop=d))
     with pytest.raises(ToolError, match="interactive"):
         decision(session, SimpleNamespace(name="desktop_launch"), {}, {"bundle_id": APP}, {})
+
+
+def test_dynamic_replacement_must_match_fresh_readback():
+    from yoke.desktop_review import DesktopChecks, DesktopReview
+
+    checks = DesktopChecks(None)
+    field = dict(role="AXTextArea", element_index=4, element_token="old:4")
+    checks.elements = [field]
+    target = dict(bundle_id=APP, pid=33, window_id=2)
+    args = dict(value="demo66", element_token="old:4")
+    with pytest.raises(ToolError):
+        DesktopReview("id", dict(args, expect={"value": "demo6"}), target, checks)
+    review = DesktopReview("id", args, target, checks)
+    data = dict(structuredContent=dict(target, snapshot_id="fresh"))
+    name = "mcp__computer-use__get_window_state"
+    checks.elements = [dict(field, value="demo6")]
+    assert not review.matches(name, target, data)
+    checks.elements = [dict(field, value="demo66")]
+    assert review.matches(name, target, data)
