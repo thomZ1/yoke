@@ -20,6 +20,7 @@ MENU = dict(menu="命令", choices=[(f"/name{i}", "切换模型") for i in range
     [
         {},
         MENU,
+        dict(guide="/help", details=["中文说明 " * 100]),
         dict(approval="请求写入\n" + "文" * 500),
         dict(history=[("user", "示例" * 300), ("assistant", "文字\n" * 5)]),
         dict(menu="没有匹配项", choices=[]),
@@ -81,3 +82,18 @@ def test_approval_wrap_keeps_path_and_directory_name(leaf):
     assert all(get_cwidth(line) <= 34 for line in lines)
     if get_cwidth(leaf) <= 17:
         assert any(leaf in line for line in lines)
+
+
+def test_guide_page_and_word_boundaries():
+    state = HOME | dict(guide="/help", details=["行\n" * 20 + "最后一行"], history=[("user", "历史")])
+    first = plain(render(state, 74, 12))
+    assert "历史" not in first and "PgDn" in first and "最后一行" not in first
+    assert "最后一行" in plain(render(state | dict(scroll=scroll_limit(state, 74, 12)), 74, 12))
+    from yoke.view import wrap
+
+    assert "/worktree" in list(wrap("测试中文命令 /worktree", 18))
+
+
+def test_warning_does_not_displace_welcome():
+    view = plain(render(HOME | dict(history=[("error", "Check 1 unresolved action")]), 74, 19))
+    assert "Check 1 unresolved action" in view and "/permissions" in view

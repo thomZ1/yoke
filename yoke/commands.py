@@ -189,14 +189,14 @@ async def execute(ui, text):
         return
     if name == "help":
         ui.note(
-            "Tab 切换 Build / Plan · / 筛选命令 · Ctrl+P 命令面板 · ↑↓ 选择或翻历史\n"
-            "Enter 发送或选择 · Ctrl+J 换行 · Esc 关闭或中断 · PgUp/PgDn 翻页 · Ctrl+D 退出\n"
-            "/provider help 服务商管理 · /model [服务商] 模型 · /effort 思考强度\n"
-            "/memory add 内容 · stats · clear · propose 来源 内容 · capture\n"
-            "/memory confirm ID [天数] · list · search 关键词 · forget ID · recall on|off\n"
-            "/worktree check 测试文件 源文件 目标 · /task 长任务计划\n"
-            "/fork 分支名 · /hooks 插件 · /computer 电脑控制\n"
-            "/jobs 后台任务 · /permissions 工具级沙箱 · /settings save 保存偏好"
+            "键盘    Tab 切换 Build / Plan    Ctrl+P 命令面板\n"
+            "        Enter 发送    Ctrl+J 换行    Esc 关闭或中断\n"
+            "        ↑↓ 选择或翻历史    PgUp/PgDn 翻页    Ctrl+D 退出\n\n"
+            "模型    /model    /provider help    /effort\n"
+            "会话    /context    /memory    /fork    /new\n"
+            "任务    /task    /jobs    /worktree    /computer\n"
+            "配置    /settings    /permissions    /mcp    /hooks\n\n"
+            "输入 / 查看全部命令和说明"
         )
         return
     if name == "provider" and value in ("add", "edit", "import", "check", "models", "help"):
