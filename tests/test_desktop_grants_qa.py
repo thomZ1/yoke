@@ -103,7 +103,7 @@ async def test_one_prompt_twenty_observations_and_fresh_turn(monkeypatch, tmp_pa
 
     apps = [dict(app=f"demo.app{i}", access="observe") for i in [1, 2]]
     batches = [[call(read, i + j, pid=j + 1) for j in range(2)] for i in range(0, 20, 2)]
-    s.memory.request = AsyncMock(
+    s.model = AsyncMock(
         side_effect=[
             [call(request, "grant", apps=apps)],
             *batches,

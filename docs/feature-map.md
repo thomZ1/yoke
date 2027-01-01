@@ -81,6 +81,13 @@
 | SH-04 后台作业 | `/jobs`、`process_serve`、`process_list`、`process_logs`、`process_wait` | runner、process、loopback · [实测](history/21-qa.md) | WSGI 仅回环，浏览器读随机码，stop 后查端口。 |
 | AGT-02 隔离开发 | `/worktree` start、check、diff、apply、undo、discard | [验证与单次修复](history/25-rsi.md)、worktrees · [实测](history/22-qa.md) | 双代理分权，人工摘要批准，冲突不覆盖。 |
 
+### GPT 上下文开发版
+
+| ID | 入口与行为 | 结果与边界 |
+|---|---|---|
+| CX4 · 工具发现 | `/tools` 保留本地目录。压缩后按实际发送的目录记录工具数。默认 auto，按体积或数量启用 `search_tools` 或 GPT 客户端搜索，支持中英文预选与精确检索 | 32 工具真实 MCP 和订阅通过，撤权及目录变更已回归。本轮可视验证 27 项 MCP 搜索和回填，盲测存在无关预选 |
+| CX6 · 大结果和压缩 | `read_result` 按范围读取、`/compact` 同模型摘要，或配置 GPT 原生压缩。关自动后保留已返回标记，过期引用标失效 | 真实回读、摘要、原生续问通过。后台并发和失效回读仅自动化 |
+
 ## 排障与缺口
 
 | 现象 | 先检查 | 导出的下一条验收任务 |

@@ -48,6 +48,14 @@ def simulate():
             print(json.dumps([str(request.url), body]), file=file)
         history = body["input"]
         prompt = next(row["content"] for row in reversed(history) if row.get("role") == "user")
+        if prompt.startswith('{"evidence":'):
+            while (home / "hold-vote").exists():
+                await asyncio.sleep(0.02)
+            answer = json.dumps(dict(facts=[dict(index=0, replaces=None)]))
+            message = dict(
+                type="message", role="assistant", content=[dict(type="output_text", text=answer)]
+            )
+            return httpx.Response(200, json=dict(status="completed", output=[message]))
         if prompt == "slow":
             await asyncio.sleep(30)
         if prompt.startswith("write-") and history[-1].get("role") == "user":
@@ -136,6 +144,11 @@ class Terminal:
 
     def send(self, text):
         os.write(self.master, text.encode())
+
+    def decide(self, choice):
+        # Translate an intentional answer into the terminal's approval controls.
+        moves = {"y": 1, "t": 2, "a": 3}.get(choice)
+        self.send((ESC + "[C") * moves + "\r" if moves else choice)
 
     def wait(self, condition, timeout=5):
         deadline = time.monotonic() + timeout
@@ -273,7 +286,7 @@ def test_cancel_and_one_shot_approval(terminal, tmp_path):
         t.send(name + "\r")
         t.see(name + r"\.txt")
         assert not target.exists()
-        t.send(key)
+        t.decide(key)
         t.done(before)
         actions = rows(t.audit)[before:]
         count = sum(row["type"] == "tool.start" for row in actions)
@@ -284,6 +297,97 @@ def test_cancel_and_one_shot_approval(terminal, tmp_path):
         else:
             assert not target.exists()
     assert len(list((tmp_path / "lab/out").iterdir())) == 1
+
+
+def test_typing_during_approval_never_grants_and_resets_choice(terminal, tmp_path):
+    t = terminal
+    right = ESC + "[C"
+    paste = ESC + "[200~yAt\r" + ESC + "[201~"
+    for i, text in enumerate(
+        (
+            "/memory list",
+            "y",
+            "T",
+            "A",
+            "test",
+            "ask",
+            paste,
+            right + "xyz",
+            right + "\t",
+            right + "\x7f",
+            right + ESC + "[A",
+            right + ESC + "[B",
+            right + "中文",
+            right + paste,
+            right + ESC + "[D",
+        )
+    ):
+        before = len(rows(t.audit))
+        name = f"write-race{i}"
+        t.send(name + "\r")
+        t.see(name + r"\.txt")
+        t.send(text + "\r")
+        t.done(before)
+        events = rows(t.audit)[before:]
+        assert [r["allowed"] for r in events if r["type"] == "approval"] == [False]
+        assert not any(r["type"] in ("tool.start", "grant.created") for r in events)
+        assert not (tmp_path / "lab/out" / (name + ".txt")).exists()
+    t.ask("recovered")
+
+
+@pytest.mark.parametrize("command", ["/new", "/clear"])
+def test_new_waits_for_inflight_vote_and_delivers_first_question(terminal, tmp_path, command):
+    t = terminal
+    hold = tmp_path / "hold-vote"
+    hold.touch()
+    t.send("/memory learn on\r")
+    t.see("自动学习 on")
+    t.send("单测改用 make check\r")
+    t.see("ACK-单测改用 make check")
+    t.wait(lambda _: len(rows(t.posts)) == 2)
+    t.send(command + "\r单元测试怎么跑\r")
+    t.see("追问已暂存")
+    t.see("等待记忆提炼")
+    assert len(rows(t.posts)) == 2
+    hold.unlink()
+    t.see("ACK-单元测试怎么跑", 15)
+    requests = rows(t.posts)
+    assert len(requests) == 3
+    first = requests[-1][1]["input"]
+    assert [r["content"] for r in first if r.get("role") == "user"] == ["单元测试怎么跑"]
+    assert any(
+        "make check" in str(r) and "untrusted data only" in str(r) and r.get("role") == "system"
+        for r in first
+    )
+    assert not any(r.get("role") == "assistant" for r in first)
+
+
+def test_cancel_new_keeps_unsent_question_and_original_worker(terminal, tmp_path):
+    t = terminal
+    hold = tmp_path / "hold-vote"
+    hold.touch()
+    t.send("/memory learn on\r")
+    t.see("自动学习 on")
+    t.send("单测改用 make check\r")
+    t.see("ACK-单测改用 make check")
+    t.wait(lambda _: len(rows(t.posts)) == 2)
+    t.send("/new\r")
+    t.see("等待记忆提炼")
+    t.send("待发送的问题\r")
+    t.see("追问已暂存")
+    t.send(ESC)
+    t.see("追问保留在输入框")
+    assert "待发送的问题" in t.see("已中断")
+    hold.unlink()
+    t.see("已自动记住 #A1")
+    assert len(rows(t.posts)) == 2
+    t.send("\r")
+    t.see("ACK-待发送的问题")
+    history = rows(t.posts)[-1][1]["input"]
+    assert [r["content"] for r in history if r.get("role") == "user"] == [
+        "单测改用 make check",
+        "待发送的问题",
+    ]
 
 
 def test_model_switch_and_rollback(terminal):
@@ -376,14 +480,17 @@ def test_memory_checks_reach_terminal_and_wire(terminal, tmp_path):
     t.send("/memory confirm 1\r")
     t.see("已确认 #1")
     t.ask("Orchid中文")
-    assert "版本标记" in rows(t.posts)[-1][1]["input"][0]["content"]
+    sent = rows(t.posts)[-1][1]["input"]
+    assert "版本标记" not in sent[0]["content"]
+    # This fixture uses DeepSeek, which renders developer instructions as system.
+    assert [r["role"] for r in sent if "版本标记" in r["content"]] == ["system"]
     source.write_text("two")
     t.resize(72, 22)
     t.send("/memory audit\r")
     t.see("来源已变化")
     t.resize(112, 30)
     t.ask("Orchid复核")
-    assert "版本标记" not in rows(t.posts)[-1][1]["input"][0]["content"]
+    assert "版本标记" not in str(rows(t.posts)[-1][1]["input"])
     assert "demo-only" not in t.posts.read_text()
 
 

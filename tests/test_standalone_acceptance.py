@@ -162,7 +162,7 @@ def test_local_round_trip(client, tmp_path, config):
             if command == "create":
                 t.see(r"out/proof\.txt")
                 assert not target.exists()
-                t.send("y")
+                t.decide("y")
             t.see("OK-" + command)
             result = calls[-1][2]["messages"][-1]
             assert (result["role"], result["tool_call_id"]) == ("tool", command)
@@ -202,7 +202,7 @@ def test_mac_approval_and_hidden_calls(client, tmp_path):
             t.send(switch + f"open-{index}\r")
             if not switch:
                 t.wait(lambda s: "请求权限" in s and "Orchid" in s)
-                t.send("n")
+                t.decide("n")
             t.done(before)
             names = {item["function"]["name"] for item in calls[-1][2]["tools"]}
             assert ("mcp__computer-use__get_version" in names) == (not switch)

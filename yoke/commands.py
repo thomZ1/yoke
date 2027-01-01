@@ -8,6 +8,7 @@ for backward compatibility with existing imports.
 from copy import copy
 
 from .effort import available_efforts, set_effort
+from .memory_ref import OPERATIONS
 from .panels import (  # noqa: F401 - re-exported for callers of yoke.commands
     EFFORT_LABELS,
     LABELS,
@@ -34,7 +35,7 @@ COMMANDS = {
     "skills": "选择下次请求使用的技能",
     "status": "查看工作区和会话配置",
     "context": "查看上下文占用",
-    "memory": "项目记忆 · add / stats / clear · audit / recall · 经验 propose / confirm / list / forget",
+    "memory": "自动记忆 learn on|off · tasks · share · recall · list / search / {operations} · add / stats / clear · audit · propose / confirm · auto · feedback",
     "fork": "从当前对话创建命名分支",
     "hooks": "查看或切换外部插件",
     "computer": "电脑控制与授权",
@@ -46,6 +47,7 @@ COMMANDS = {
     "help": "键盘与操作说明",
     "exit": "退出 Yoke",
 }
+COMMANDS["memory"] = COMMANDS["memory"].format(operations=" / ".join(OPERATIONS))
 ALIASES = {
     "models": "model",
     "sandbox": "permissions",
@@ -68,8 +70,9 @@ async def execute(ui, text):
             "键盘    Tab 切换 Build / Plan    Ctrl+P 命令面板\n"
             "        Enter 发送    Ctrl+J 换行    Esc 关闭或中断\n"
             "        ↑↓ 选择或翻历史    PgUp/PgDn 翻页    Ctrl+D 退出\n\n"
+            "审批    ←→ 选择    Enter 确认    默认拒绝    Esc 拒绝\n"
             "模型    /model    /provider help    /effort\n"
-            "会话    /context    /memory    /fork    /new\n"
+            "会话    /context    /memory    /fork    /new\n记忆    /memory learn on|off    /memory tasks\n"
             "任务    /task    /jobs    /worktree    /computer\n"
             "配置    /settings    /permissions    /mcp    /hooks\n\n"
             "输入 / 查看全部命令和说明"
@@ -153,6 +156,8 @@ async def execute(ui, text):
                     return
             else:
                 updated.effort = None
+        if name == "new" and s and s.project:
+            await s.project.learning.settle(ui.progress)
         await ui.switch(updated)
         return
     policy = s.policy
@@ -190,7 +195,7 @@ async def execute(ui, text):
         if value == "detail":
             ui.state["detail"] = not ui.state["detail"]
         elif value == "auto":
-            s.memory.auto = not s.memory.auto
+            await s.memory.toggle_auto()
         elif value == "save":
             save_settings(ui.args, preferences(s, ui.state["detail"], include_route=True))
             ui.note("已保存当前工作区的终端偏好 · 不包含模型凭据和对话")
@@ -206,7 +211,7 @@ async def execute(ui, text):
             s.memory.save()
         ui.note("已整理历史" if changed else "暂无可压缩的历史")
     elif name == "context":
-        stats = s.memory.stats()
+        stats = s.memory.stats(detailed=True)
         if getattr(s, "project", None):
             ui.note(
                 "项目规则 · "
@@ -217,6 +222,51 @@ async def execute(ui, text):
             f"上下文约 {stats['estimated_tokens']:,} / {stats['window_tokens']:,} tokens · "
             f"{stats['items']} 项 · {stats['bytes']:,} 字节 · 已压缩 {stats['compactions']} 次"
         )
+        ui.note(
+            f"请求上限 {stats['limit_bytes']:,} B · 历史 {stats['history_bytes']:,} B "
+            f"（图片 {stats['image_count']}）· 工具 {stats['tools_bytes']:,} B · 协议 {stats['protocol_bytes']:,} B"
+        )
+        source = "配置" if stats["window_configured"] else "默认"
+        mode = {"direct": "直发", "portable": "按需搜索", "native": "原生搜索"}[stats["discovery"]]
+        ui.note(f"待发估算 · {source}窗口 · 约 3 B/token · 工具{mode}（定义数 / 可用数）")
+        for group, info in stats["tool_groups"].items():
+            label = {"builtin": "内置", "search": "搜索目录"}.get(group, group)
+            count = str(info["sent"])
+            if info["available"]:
+                count += f"/{info['available']}"
+            ui.note(f"  {label} · {count} · {info['bytes']:,} B")
+        sources = dict(
+            identity="身份", policy="权限", skills="技能目录", project="项目", experience="召回"
+        )
+        reasons = dict(fixed="固定", regenerate="重建", revalidate="重验")
+        ui.note(
+            "规则块 · "
+            + " · ".join(
+                f"{sources[part['source']]} {part['bytes']} B（{reasons[part['retention']]}）"
+                for part in stats["blocks"]
+            )
+        )
+        labels = {"main": "主答", "summary": "摘要", "subagent": "子任务", "hosted": "托管工具"}
+        groups = getattr(s, "usage", {})
+        if len(groups) > 1:
+            inputs = [g["input"] for g in groups.values() if "input" in g]
+            totals = [g["total"] for g in groups.values() if g["known"]]
+            ui.note(
+                f"会话已知用量 · 输入 {sum(inputs) if inputs else '未知'}"
+                f" · 总计 {sum(totals) if totals else '未知'} tokens"
+            )
+        for purpose, stats in groups.items():
+            usage = stats["last"]
+            total = stats["total"] if stats["known"] else "未知"
+            ui.note(
+                f"{labels.get(purpose, purpose)} · 已知累计 {total} tokens"
+                f"（{stats['known']}/{stats['calls']} 次有数据）"
+            )
+            ui.note(
+                f"上次实测 · {usage.get('model', '未知')} · 尝试 {usage.get('attempt', 1)} · 输入 {usage.get('input_tokens', usage.get('prompt_tokens', '未知'))}"
+                f" · 缓存 {usage.get('cached_tokens', '未知')} · 输出 {usage.get('output_tokens', usage.get('completion_tokens', '未知'))}"
+                f" · 推理 {usage.get('reasoning_tokens', '未知')}"
+            )
     elif name == "status":
         cfg = s.cfg
         visible = {t.name for t in policy.visible_tools()}

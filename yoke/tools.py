@@ -75,7 +75,7 @@ def output(cid, data, *, limit=8192):
     return dict(type="function_call_output", call_id=cid, output=text), short
 
 
-async def authorize(session, tool, call, skip, meta):
+async def authorize(session, tool, call, skip, meta, check_action=None):
     """Validate first. A changed target after confirmation invalidates the approval."""
     name = call["name"]
     policy = getattr(session, "policy", None)
@@ -102,6 +102,8 @@ async def authorize(session, tool, call, skip, meta):
         session.verifier.before(name, args)
     if hooks := getattr(session, "cfg", {}).get("_hooks"):
         await hooks.emit("before_tool", name)
+        if check_action:
+            check_action()
     resource = tool.prepare(**args) if tool.prepare else None
     ask, grant = policy.decide(tool, args, resource, meta) if policy else (tool.effect != "read", None)
     session.emit("policy.decision", decision="ask" if ask else "allow", **meta)
@@ -114,10 +116,14 @@ async def authorize(session, tool, call, skip, meta):
             policy.check(name, tool)
         if tool.prepare and tool.prepare(**args) != resource:
             raise ToolError("denied", "Target changed")
-        if grant and allowed in ("session", "task"):
-            grants = policy.grants if allowed == "session" else policy.task_grants
-            grants.add(grant)
-            session.emit("grant.created", duration_scope=allowed, **meta)
+    # No further awaits between the final check, grant commit and tool start.
+    if check_action:
+        command = args.get("command") if name in ("shell", "shell_network", "process_start") else None
+        check_action(command)
+    if ask and grant and allowed in ("session", "task"):
+        grants = policy.grants if allowed == "session" else policy.task_grants
+        grants.add(grant)
+        session.emit("grant.created", duration_scope=allowed, **meta)
     if tool.source == "mcp:computer-use" and getattr(policy, "desktop", None):
         from . import desktop_access
 
@@ -129,17 +135,19 @@ def is_observation(tool):
     return tool.source == "mcp:computer-use" and tool.effect == "screen" and tool.prepare is not None
 
 
-async def dispatch(session, call, table, skip):
+async def dispatch(session, call, table, skip, check_action=None):
     """An acknowledged call gets one output. Interrupted writes remain unresolved."""
     name, cid = call["name"], call["call_id"]
     tool = table.get(name)
     meta = dict(name=name, call_id=cid, source=tool.source if tool else "unknown")
+    if check_action:
+        check_action()
     session.emit("tool.request", **meta)
     begin, started = session.tick(), False
     review = None
     hooks = getattr(session, "cfg", {}).get("_hooks")
     try:
-        args = await authorize(session, tool, call, skip, meta)
+        args = await authorize(session, tool, call, skip, meta, check_action)
         if tool.review:
             target = tool.prepare(**args)
             review = tool.review(cid, args, target)
@@ -181,7 +189,10 @@ async def dispatch(session, call, table, skip):
                 data = dict(verification="matched", **data)
             else:
                 data = dict(verification="unconfirmed", **data)
-        result, short = output(cid, dict(data, ok=True), limit=tool.output_limit)
+        payload = dict(data, ok=True)
+        if store := getattr(session, "results", None):
+            payload = store.preview(tool, payload)
+        result, short = output(cid, payload, limit=tool.output_limit)
         if session.verifier:
             session.verifier.record(name, args, data)
         if tool.source == "builtin" and data.get("exit_code") is not None:
@@ -200,6 +211,8 @@ async def dispatch(session, call, table, skip):
             session.uncertain.add(cid)
         raise
     except Exception as exc:
+        if not started and isinstance(exc, Stop):
+            raise  # Session closes the whole remaining batch as skipped.
         error = (
             exc
             if isinstance(exc, ToolError)

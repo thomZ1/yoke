@@ -1,0 +1,23 @@
+# 独立体验配置。仅通过 --config 显式启用，使用已有的 Yoke 订阅登录。
+provider = "chatgpt"
+model = "gpt-6-luna"
+model_reasoning_effort = "low"
+inherit_codex_preferences = false
+
+[web]
+enabled = false
+
+[context]
+tool_search = "auto"
+# 自动按请求大小选择，手动设置 tool_search_threshold 可覆盖。
+compact_skill_index = true
+result_readback = true
+result_preview_bytes = 2048
+# 生成摘要会额外请求当前模型。原生压缩与此选项互斥。
+semantic_compact = true
+native_compact_threshold = 0
+
+[memory]
+recall = true
+# 偏好提案只进待确认列表。/memory confirm ID 后才可召回。
+auto_propose = true

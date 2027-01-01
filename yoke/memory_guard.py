@@ -91,3 +91,31 @@ def digest(root, name):
     except (OSError, ValueError, ToolError) as exc:
         raise ValueError("来源不可核验，请使用项目内不超过 2 MiB 的普通文件") from exc
     return hashlib.sha256(raw).hexdigest()
+
+
+def branch_key(root):
+    """Hash the closest Git HEAD, without following .git pointers or invoking git."""
+    for folder in (root, *root.parents):
+        git = folder / ".git"
+        try:
+            git.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+        from .local import _directory, _read_regular, _regular_stat
+
+        try:
+            with _directory(folder, (".git",)) as directory:
+                info = _regular_stat(directory, "HEAD")
+                if info.st_nlink != 1 or not 0 < info.st_size <= 4096:
+                    return None
+                with _read_regular(directory, "HEAD", info) as head:
+                    key = head.read(4097).strip()
+                if key:
+                    return hashlib.sha256(os.fsencode(folder) + b"\0" + key).hexdigest()
+        except OSError:
+            pass
+        # Unknown branch (including linked worktrees) must not carry an old selection.
+        return None
+    return "no-git"

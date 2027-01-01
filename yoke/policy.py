@@ -84,6 +84,8 @@ class Policy:
         return {name: name not in self.disabled_mcp for name in sorted(names)}
 
     def toggle_plugin(self, name):
+        if store := getattr(self.session, "results", None):
+            store.records.clear()
         if self.desktop and name == "computer":
             self.desktop.reset()
         if name not in self.plugins():
@@ -92,6 +94,8 @@ class Policy:
         return name not in self.disabled_plugins
 
     def toggle_server(self, name):
+        if store := getattr(self.session, "results", None):
+            store.records.clear()
         if self.desktop and name == "computer-use":
             self.desktop.reset()
         if name not in self.servers():
@@ -100,6 +104,8 @@ class Policy:
         return name not in self.disabled_mcp
 
     def revoke(self):
+        if store := getattr(self.session, "results", None):
+            store.records.clear()
         self.grants.clear()
         self.task_grants.clear()
         if self.desktop:

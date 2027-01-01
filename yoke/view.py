@@ -189,18 +189,29 @@ def approval(s, width, height):
     ]
 
 
+def approval_options(s):
+    """The displayed choices and the grant values always use the same order."""
+    options = [(False, "拒绝")]
+    if scope := s.get("desktop_scope"):
+        label = {"task": "本任务", "auto": "本任务", "session": "本会话", "always": "申请并逐次确认"}[
+            scope
+        ]
+        return options + [(True, "允许" + label)]
+    options.append((True, "仅本次"))
+    if s.get("reusable"):
+        options.extend([("task", "本任务同命令"), ("session", "本会话同命令")])
+    return options
+
+
 def progress(s, width):
     if s.get("approval"):
-        if scope := s.get("desktop_scope"):
-            label = {
-                "task": "本任务",
-                "auto": "本任务",
-                "session": "本会话",
-                "always": "申请并逐次确认",
-            }[scope]
-            return row(width, ("warn", f"  Y 允许{label}    N / Enter / Esc 拒绝"))
-        extra = "    T 本任务 / A 本会话相同命令" if s.get("reusable") else ""
-        return row(width, ("warn", "  Y 仅本次" + extra + "    N / Enter / Esc 拒绝"))
+        index = s.get("approval_index", 0)
+        labels = [label for _, label in approval_options(s)]
+        choices = "  ".join(f"[{label}]" if i == index else label for i, label in enumerate(labels))
+        hint = "  ←→ 选择  Enter 确认"
+        if cells(choices + hint) + 2 > width:
+            choices = f"[{labels[index]}]"
+        return row(width, ("warn", "  " + choices), ("key", hint))
     if s.get("menu"):
         return row(width, ("muted", "  ↑↓ 选择   Enter 执行   Tab 补全   Esc 返回"))
     if s.get("guide"):
@@ -209,6 +220,8 @@ def progress(s, width):
         elapsed = s.get("elapsed", 0)
         spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(elapsed * 10) % 10]
         step = f"第 {s['step']} 步  ·  " if s.get("step") and width >= 56 else ""
+        if s.get("question_held"):
+            step = "追问已暂存 · "
         suffix = f"  {step}{duration_text(elapsed)}   Esc 中断"
         return row(
             width,
@@ -275,12 +288,13 @@ def footer(state, width):
     badge = f" {mode.title()} "
     model = state.get("model") or state.get("provider", "")
     sandbox = state.get("sandbox", "workspace")
-    percent = int(100 * state.get("tokens", 0) / max(1, state.get("window", 1)))
+    percent = round(100 * state.get("tokens", 0) / max(1, state.get("window", 1)), 1)
+    percent = f"{percent:g}" if percent < 10 else str(int(percent))
     budget = f"  {percent}%"
     if width >= 78:
-        budget = f"  上下文 {percent}%"
+        budget = f"  上下文 ≈{percent}%"
     if state.get("approval"):
-        keys = "   默认拒绝  "
+        keys = "   Esc 拒绝  " if state.get("approval_index") else "   默认拒绝  "
     elif state.get("menu") or state.get("guide"):
         keys = "   Esc 返回  "
     elif state.get("busy"):

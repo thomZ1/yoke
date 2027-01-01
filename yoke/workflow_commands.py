@@ -1,19 +1,44 @@
 """Interactive controls for workspace context, extension processes and desktop access."""
 
+from .memory_ref import USAGE
+
 
 async def manage(ui, name, args):
     s = ui.session
     if name == "memory":
-        verified = None
-        if args == ["capture"]:
-            proposal = getattr(s, "proposal", None)
-            if not proposal or not proposal.published or not proposal.verified_test:
-                raise ValueError("请先用 /worktree check 验证并应用提案")
-            verified = proposal.verified_sources
-            target = next(iter(proposal.after))
-            args = ["propose", proposal.token, f"{target} 在隔离副本通过 {proposal.verified_test}"]
-        ui.note(s.project.change(args, verified=verified))
-        s.history[0] = s.instructions()
+        if not args:
+            ui.note(s.project.change([]))
+            ui.note(s.project.change(["learn"]))
+            ui.note(
+                "/memory learn on|off · share on|off · recall on|off · tasks · done/cancel/forget T1 · personal list\n"
+                + USAGE
+            )
+        elif args == ["capture"]:
+            from .memory_flow import capture_verified
+
+            ui.note(capture_verified(s))
+        elif args[:1] == ["feedback"]:
+            from .memory_flow import record_feedback
+
+            if len(args) != 3:
+                raise ValueError("/memory feedback ID useful|wrong")
+            ui.note(record_feedback(s, *args[1:]))
+        else:
+            ui.note(s.project.change(args))
+        if args and args[0] in {
+            "forget",
+            "forget-source",
+            "recall",
+            "feedback",
+            "cancel",
+            "done",
+            "share",
+            "personal",
+            "learn",
+        }:
+            s.refresh_memory()
+        else:
+            s.history[0] = s.instructions()
     elif name == "fork":
         if len(args) != 1:
             return ui.note("/fork 分支名称 · 从当前进度继续，保留原对话")

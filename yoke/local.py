@@ -212,6 +212,7 @@ class SkillStore:
         self, roots: list[Path], warn: Callable[[str], None], filters: dict[Path, set[str]] | None = None
     ):
         self.loaded: set[str] = set()
+        self.has_body: Callable[[dict], bool] | None = None
         candidates: dict[str, list[_Skill]] = {}
         for root in dict.fromkeys(root.absolute() for root in roots):
             self._scan_root(root, candidates, warn, (filters or {}).get(root))
@@ -264,7 +265,8 @@ class SkillStore:
     def index(self) -> dict[str, str]:
         return {name: skill.description for name, skill in self._skills.items()}
 
-    def load(self, name: str) -> dict:
+    def read(self, name: str) -> dict:
+        """Verify the indexed version without marking it as visible."""
         skill = self._skills.get(name)
         if skill is None:
             raise ToolError("skill_unavailable", f"Skill {name!r} is unavailable.")
@@ -278,14 +280,20 @@ class SkillStore:
         if hashlib.sha256(raw).hexdigest() != skill.digest:
             raise ToolError("skill_changed", f"Skill changed since indexing: {skill.source}")
         result = {"name": name, "source": str(skill.source), "sha256": skill.digest}
-        if name in self.loaded:
-            return {**result, "already_loaded": True}
         _, raw_body = _skill_parts(raw)
-        self.loaded.add(name)
         return {**result, "body": raw_body.decode("utf-8")}
 
+    def load(self, name: str) -> dict:
+        data = self.read(name)
+        visible = self.has_body(data) if self.has_body is not None else name in self.loaded
+        self.loaded.add(name)
+        if visible:
+            del data["body"]
+            data["already_loaded"] = True
+        return data
 
-def local_tools(root: Path, skills: SkillStore) -> list[Tool]:
+
+def local_tools(root: Path, skills: SkillStore, *, readback=False) -> list[Tool]:
     root = root.absolute()
 
     def prepare_read(path: str) -> str:
@@ -293,13 +301,14 @@ def local_tools(root: Path, skills: SkillStore) -> list[Tool]:
             return repr(_identity(info))
 
     async def read_file(path: str) -> dict:
+        limit = 1024 * 1024 if readback else _TEXT_LIMIT
         with _workspace_target(root, path, write=False) as (directory, name, info):
             with _read_regular(directory, name, info) as source:
-                raw = source.read(_TEXT_LIMIT + 1)
-        truncated = len(raw) > _TEXT_LIMIT
+                raw = source.read(limit + 1)
+        truncated = len(raw) > limit
         try:
             decoder = codecs.getincrementaldecoder("utf-8")()
-            text = decoder.decode(raw[:_TEXT_LIMIT], final=not truncated)
+            text = decoder.decode(raw[:limit], final=not truncated)
         except UnicodeDecodeError as error:
             raise ToolError("invalid_text", "The workspace file does not contain UTF-8 text.") from error
         if truncated:
@@ -338,6 +347,7 @@ def local_tools(root: Path, skills: SkillStore) -> list[Tool]:
     async def load_skill(name: str) -> dict:
         return skills.load(name)
 
+    load_skill.store = skills
     return [
         Tool(
             "read_file",

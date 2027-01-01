@@ -8,13 +8,19 @@ import re
 import tempfile
 from pathlib import Path
 
+from .discovery import search_output
+from .skill_history import migrate_legacy
+
 
 class Snapshot:
-    def __init__(self, cfg):
-        label = cfg["session"]
+    @staticmethod
+    def _path(label):
         if not isinstance(label, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", label):
             raise ValueError("Invalid session name")
-        self.path = Path.home() / ".local/state/yoke/sessions" / f"{label}.json"
+        return Path.home() / ".local/state/yoke/sessions" / f"{label}.json"
+
+    def __init__(self, cfg):
+        self.path = self._path(cfg["session"])
         binding = [
             str(Path(cfg["workspace"]).resolve()),
             cfg["provider"],
@@ -26,17 +32,39 @@ class Snapshot:
         self.origins = {}
         self.revision = None
 
+    @classmethod
+    def step_matches(cls, label, owner, goal, index, step):
+        """A reminder can only point at the saved, resolved step of its owner."""
+        path = cls._path(label)
+        revision = cls._check_file(path)
+        if not revision:
+            return False
+        state = json.loads(path.read_text())
+        task = state.get("task") or {}
+        return (
+            state["unresolved"] == []
+            and task.get("_handoff") == owner
+            and task["goal"] == goal
+            and len(task["evidence"]) == index
+            and task["steps"][index] == step
+            and cls._check_file(path) == revision
+        )
+
     def _check(self):
-        root = self.path.parent
+        return self._check_file(self.path)
+
+    @staticmethod
+    def _check_file(path):
+        root = path.parent
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if root.is_symlink() or root.stat().st_mode & 0o077:
             raise ValueError("Session directory must be private")
-        if self.path.is_symlink():
+        if path.is_symlink():
             raise ValueError("Refusing linked session")
-        if not self.path.exists():
+        if not path.exists():
             return None
-        info = self.path.stat()
-        if not self.path.is_file() or info.st_mode & 0o077 or info.st_nlink != 1:
+        info = path.stat()
+        if not path.is_file() or info.st_mode & 0o077 or info.st_nlink != 1:
             raise ValueError("Session file must be private")
         return info.st_ino, info.st_mtime_ns
 
@@ -49,6 +77,8 @@ class Snapshot:
             raise ValueError("Session workspace or model route changed")
         # Use today's system instructions and catalogue. Never dispatch old calls.
         session.history[1:] = state["history"]
+        if not state.get("skill_tags"):
+            migrate_legacy(session.history)
         session.ids = set(state["ids"])
         session.unresolved = set(state["unresolved"])
         self.origins = state.get("origins", {})
@@ -64,7 +94,10 @@ class Snapshot:
         if inflight:
             unresolved.add(inflight)
         history = session.history[1:]
-        for cid in getattr(session, "pending", {}):
+        for cid, call in getattr(session, "pending", {}).items():
+            if call.get("type") == "tool_search_call":
+                history.append(search_output(call))
+                continue
             error = "unknown_effect" if cid in unresolved else "interrupted"
             history.append(
                 dict(
@@ -81,6 +114,7 @@ class Snapshot:
             task=session.task,
             binding=self.binding,
             history=history,
+            skill_tags=True,
             archive=self.archive,
             ids=sorted(session.ids),
             unresolved=sorted(unresolved),

@@ -10,6 +10,7 @@ import pytest
 from yoke.core import Session
 from yoke.memory_guard import digest
 from yoke.project import Project
+from yoke.tasks import request_history
 from yoke.workflow_commands import manage
 
 
@@ -74,7 +75,7 @@ async def test_old_database_quarantine_and_migration(project):
     s = session(project)
     await s.begin("Orchid")
     await s.memory.request([])
-    sent = s.model.await_args.args[0][0]["content"]
+    sent = str(s.model.await_args.args[0])
     assert "synthetic" not in sent and "Orchid old" not in sent and "Orchid allowed" in sent
     assert "synthetic" not in project.change(["forget", "1"])
     project.change(["propose", "team", "new"])
@@ -93,20 +94,20 @@ async def test_recheck_before_each_model_request(project):
     s = session(project)
     await s.begin("Orchid")
     await s.memory.request([])
-    first = s.model.await_args.args[0][0]["content"]
+    first = str(s.model.await_args.args[0])
     assert "VersionMarker" in first and "ManualMarker" in first
     path.write_text("after!")
     await s.memory.request([])
-    assert "VersionMarker" not in s.model.await_args.args[0][0]["content"]
+    assert "VersionMarker" not in str(s.model.await_args.args[0])
     assert "来源已变化" in project.change(["audit"])
     with pytest.raises(ValueError, match="已变化"):
         project.change(["confirm", "1"])
     project.change(["recall", "off"])
     await s.memory.request([])
-    assert "ManualMarker" not in s.model.await_args.args[0][0]["content"]
+    assert "ManualMarker" not in str(s.model.await_args.args[0])
     project.change(["recall", "on"])
     await s.memory.request([])
-    refreshed = s.model.await_args.args[0][0]["content"]
+    refreshed = str(s.model.await_args.args[0])
     assert "ManualMarker" in refreshed and "VersionMarker" not in refreshed
     path.unlink()
     assert not project.experience.recall("Orchid")
@@ -147,10 +148,10 @@ async def test_capture_and_worker_check_both_files(project, tmp_path):
         project, workspace=tree, _child=True, _project=None, _verified_memory=(project, "demo")
     )
     await child.begin("goal")
-    assert "reference" in child.history[0]["content"]
+    assert "reference" in str(request_history(child))
     (tree / "demo.py").write_text("changed")
     await child.memory.request([])
-    assert "reference" not in child.model.await_args.args[0][0]["content"]
+    assert "reference" not in str(child.model.await_args.args[0])
     (root / "test.py").write_text("changed")
     assert not project.experience.recall("demo")
     with pytest.raises(ValueError, match="已变化"):

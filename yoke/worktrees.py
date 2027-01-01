@@ -141,6 +141,8 @@ async def _worker(parent, tree, prompt, approve, goal=None):
     def observe(event, **row):
         if event == "memory.recall":
             parent.emit(event, **row)
+        if event in ("model.usage", "model.retry"):
+            parent.emit(event, agent=role, **row)
         if event in ("tool.start", "tool.end"):
             parent.emit("agent." + event, agent=role, name=row["name"])
 
@@ -303,7 +305,10 @@ async def manage(ui, args):
                 session.proposal = None
             session.emit("worktree." + cmd, proposal=proposal.token)
             if cmd == "apply" and proposal.verified_test:
-                ui.note(f"已验证 {proposal.verified_test} · 可用 /memory capture 提取经验候选")
+                from .memory_flow import auto_capture_verified
+
+                result = auto_capture_verified(session)
+                ui.note(result or f"已验证 {proposal.verified_test} · 可用 /memory capture 提取经验候选")
             return ui.note(
                 "已应用到工作区，尚未提交 · /worktree undo " + proposal.token
                 if cmd == "apply"

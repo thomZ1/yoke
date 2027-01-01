@@ -130,7 +130,7 @@ def turn(t, prompt, approval=None, inspect=None, timeout=8):
         view = t.see("默认拒绝")
         if inspect:
             inspect(view)
-        t.send(approval)
+        t.decide(approval)
     t.wait(lambda v: any(e["type"] == "turn.end" for e in rows(t.audit)[before:]), timeout)
     return rows(t.audit)[before:]
 
@@ -390,7 +390,7 @@ def test_hooks_fail_closed(lab, tmp_path, mode):
         t.send("do-write\r")
         screen = t.wait(lambda v: "默认拒绝" in v or any(r["type"] == "turn.end" for r in rows(t.audit)))
         if "默认拒绝" in screen:
-            t.send("y")
+            t.decide("y")
         t.done(0)
         assert any(r["event"] == "before_tool" for r in rows(log))
         assert not (lab.work / "out/log").exists()
@@ -414,7 +414,7 @@ def test_parallel_cancel_stops_children(lab):
         try:
             t.send("wait\r")
             t.see("默认拒绝")
-            t.send("y")
+            t.decide("y")
             t.wait(lambda v: len(started) == 2)
             t.send("\x1b")
             t.done(0)

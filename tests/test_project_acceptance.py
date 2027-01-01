@@ -19,7 +19,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def project(cli, tmp_path):
+def project(cli, tmp_path):  # noqa: F811 - imported pytest fixture
     launch, calls, root = cli
     t = Terminal(tmp_path, launch("chat"))
     try:
@@ -30,7 +30,7 @@ def project(cli, tmp_path):
             t.send(command + "\r")
             if decision:
                 t.see("默认拒绝", 8)
-                t.send(decision)
+                t.decide(decision)
             t.wait(lambda v: any(e["type"] == "turn.end" for e in rows(t.audit)[before:]), 26)
             t.see("Tab 切模式")
             end = rows(t.audit)[-1]
@@ -45,6 +45,26 @@ def project(cli, tmp_path):
         yield root, ask, t
     finally:
         t.close()
+
+
+def test_shell_text_and_paste_cannot_create_reusable_grants(project):
+    root, ask, term = project
+    command = "echo marked >> counter"
+    right = "\x1b[C"
+    for text in ("test", "ask", "/memory list", right * 2 + "t", right * 3 + "\x1b[200~A\r\x1b[201~"):
+        before = len(rows(term.audit))
+        term.send(command + "\r")
+        term.see("默认拒绝")
+        term.send(text + "\r")
+        term.done(before)
+        events = rows(term.audit)[before:]
+        assert [r["allowed"] for r in events if r["type"] == "approval"] == [False]
+        assert not any(r["type"] in ("grant.created", "tool.start") for r in events)
+        assert not (root / "counter").exists()
+    assert ask(command, "t")["exit_code"] == 0
+    ask(command, "n")  # The previous turn ended its task grant.
+    assert (root / "counter").read_text() == "marked\n"
+    assert [r["duration_scope"] for r in rows(term.audit) if r["type"] == "grant.created"] == ["task"]
 
 
 def test_exact_grant_and_timeout(project):

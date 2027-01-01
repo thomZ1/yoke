@@ -6,6 +6,7 @@ instance as `ui` and wires prompt_toolkit key handlers against its state.
 
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.keys import Keys
 
 ROUTE_COMMANDS = ("/provider", "/model", "/models", "/new", "/clear")
 
@@ -16,35 +17,36 @@ def build_keybindings(ui):
     keys = KeyBindings()
     buffer = ui.editor.buffer
 
-    @keys.add("t", filter=Condition(lambda: bool(ui.decision and ui.state.get("reusable"))))
-    @keys.add("T", filter=Condition(lambda: bool(ui.decision and ui.state.get("reusable"))))
-    def task_grant(event):
-        if not ui.decision.done():
-            ui.decision.set_result("task")
-
-    @keys.add("a", filter=Condition(lambda: bool(ui.decision and ui.state.get("reusable"))))
-    @keys.add("A", filter=Condition(lambda: bool(ui.decision and ui.state.get("reusable"))))
-    def remember(event):
-        if not ui.decision.done():
-            ui.decision.set_result("session")
-
-    @keys.add("y", filter=Condition(lambda: bool(ui.decision)))
-    @keys.add("Y", filter=Condition(lambda: bool(ui.decision)))
-    @keys.add("n", filter=Condition(lambda: bool(ui.decision)))
-    @keys.add("N", filter=Condition(lambda: bool(ui.decision)))
-    def decide(event):
-        if not ui.decision.done():
-            ui.decision.set_result(event.data.lower() == "y")
+    @keys.add(Keys.Any, filter=Condition(lambda: ui.decision is not None), eager=True)
+    def approval_input(event):
+        # Give the modal prompt priority over editor bindings (including paste,
+        # history and completion). Only navigation can select a positive grant.
+        if ui.decision.done():
+            return
+        key = event.key_sequence[-1].key
+        if key in (Keys.Left, Keys.Right):
+            delta = 1 if key == Keys.Right else -1
+            last = len(view.approval_options(ui.state)) - 1
+            ui.state["approval_index"] = max(0, min(last, ui.state["approval_index"] + delta))
+        elif key == Keys.Enter:
+            options = view.approval_options(ui.state)
+            ui.decision.set_result(options[ui.state["approval_index"]][0])
+        elif key in ("n", "N", Keys.Escape, Keys.ControlC, Keys.ControlD):
+            ui.decision.set_result(False)
+        elif key in (Keys.PageUp, Keys.PageDown):
+            scroll(event)
+        else:
+            ui.state["approval_index"] = 0
+            if key == Keys.ControlG:
+                takeover(event)
 
     @keys.add("enter")
     def submit(event):
-        if ui.decision:
-            if not ui.decision.done():
-                ui.decision.set_result(False)
-            return
-        if ui.changing:
-            return
         text = ui.text.strip()
+        if ui.changing:
+            if ui.changing in ("/new", "/clear") and text and not text.startswith("/"):
+                ui.hold_question()
+            return
         if text in ("/computer stop", "/computer takeover") and ui.task:
             if text.endswith("takeover") and ui.session:
                 ui.session.policy.takeover = True
@@ -59,11 +61,16 @@ def build_keybindings(ui):
             key = choices[ui.state["selected"]][0]
             text = key if ui.panel == "slash" else f"/{ui.panel} {key}"
         ui.dismiss()
+        item = text
+        if text and ui.session and not text.startswith("/"):
+            item = ui.submitted(text)
+            if not item:
+                return
         buffer.reset(append_to_history=not text.startswith(("/provider ", "/memory ")))
         if text:
             if text.split()[0] in ROUTE_COMMANDS:
-                ui.changing = True
-            ui.queue.put_nowait(text)
+                ui.changing = text.split()[0]
+            ui.queue.put_nowait(item)
 
     @keys.add("tab")
     @keys.add("s-tab")
@@ -113,8 +120,9 @@ def build_keybindings(ui):
             if ui.task:
                 ui.task.cancel()
 
-    # In a guide, consume Esc before Emacs Meta-/ can swallow the next slash.
-    @keys.add("escape", eager=Condition(lambda: bool(ui.state.get("guide"))))
+    # On an empty prompt Meta-/ has nothing to complete. Never let it strip
+    # the slash from a local command and send that command to the model.
+    @keys.add("escape", eager=Condition(lambda: bool(ui.state.get("guide")) or not ui.text))
     @keys.add("c-c")
     def cancel(event):
         if ui.decision:

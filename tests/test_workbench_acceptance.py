@@ -232,7 +232,7 @@ args = ["{server}","{tmp_path}/disabled-ran"]
             t.send(prompt + "\r")
             t.see("默认拒绝")
             assert not (tmp_path / "called").exists()
-            t.send(key)
+            t.decide(key)
             t.done(before)
             assert rows(t.audit)[-1]["code"] == code
         assert (tmp_path / "called").exists()

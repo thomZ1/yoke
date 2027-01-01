@@ -110,7 +110,7 @@ def test_continuity(tmp_path):
         screen = t.see("默认拒绝", 120)
         panel = screen.split("请求权限")[-1]
         assert target in panel and tool in panel
-        t.send("y")
+        t.decide("y")
         t.wait(lambda view: "默认拒绝" not in view, 8)
         view = t.see("完成 · [0-9]+ 步|默认拒绝|已阻止|达到上限", 150)
         assert "默认拒绝" not in view
