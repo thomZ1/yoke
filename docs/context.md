@@ -18,7 +18,7 @@ keep_recent_turns = 3
 
 ## GPT 开发版
 
-在项目目录使用开发仓里的 `yoke-dev` 启动。可指定[体验配置](../examples/gpt-context-dev.toml)，模型为订阅的 `gpt-6-luna`，强度 low。体验配置独立于原 TOML，仍使用本机 Yoke 登录与工作区记忆，建议在临时目录体验。开发版默认按需发现 MCP，并为 Skill 目录分配预算。详见[冷启动对照与复现](history/31-cold-start.md)。
+在项目目录运行 `yoke`，开发仓可用 `yoke-dev` 启动。可指定[体验配置](../examples/gpt-context-dev.toml)，模型为订阅的 `gpt-6-luna`，强度 low。体验配置独立于原 TOML，仍使用本机 Yoke 登录与工作区记忆，建议在临时目录体验。开发版默认按需发现 MCP，并为 Skill 目录分配预算。详见[冷启动对照与复现](history/31-cold-start.md)。
 
 ```toml
 [context]

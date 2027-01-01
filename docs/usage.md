@@ -71,7 +71,7 @@ localhost_ports = [8000]
 ### 需要跨轮执行的任务
 
 - `yoke chat --session demo` 启动后输入 `/task start 修复失败测试 | 复现 | 修复 | 复测`。同名会话可在同一目录、路由恢复。[检查点与重试](history/20-checkpoints.md)
-- 开发版开启自动学习后，`/task start` 可在当前分支留下待办。用 `/memory cancel T1` 撤下待办会保留命名任务的进度。在原分支且学习开启时，用 `/task clear` 清除任务会一并取消仍关联的待办。
+- 开启自动学习后，`/task start` 可在当前分支留下待办。用 `/memory cancel T1` 撤下待办会保留命名任务的进度。在原分支且学习开启时，用 `/task clear` 清除任务会一并取消仍关联的待办。
 - `/jobs` 查看当前会话的后台进程，`/jobs logs ID` 读日志，`/jobs stop ID` 关闭。可在本机回环地址运行 [WSGI 预览](history/19-jobs.md)。
 - 在可信 Git 仓库根目录输入 `/worktree start 目标和文件路径`，独立开发和只读审查后，先 `/worktree diff` 核对，再手动确认应用。[隔离开发和撤销](history/22-worktree.md)
 - [14 项验收基准](history/23-benchmark.md)记录实际任务、受阻路径与复跑入口。
@@ -190,7 +190,7 @@ yoke chat --provider openai --workspace examples
 
 旧参数 `--provider responses` 仍可使用。此模式独立按 API 计费。
 
-chat 用 /exit 退出。run 仅执行一轮。工作区默认是当前目录。内置 read_file 仅访问工作区内非链接普通文件，私有登录和会话目录受保护，write_file 仅允许在已存在的 out/ 内独占创建文件。Shell 的写入范围见上文。写入与联网按工具策略审批，桌面默认按任务联合授权，敏感动作另行确认。无交互终端或 --json 遇到审批时停止，未开放永久自动批准。日志在 ~/.local/state/yoke/events.jsonl，含调用 ID、参数摘要、状态，不保留完整对话。退出码 0 表示完成，2 配置问题，3 权限阻塞，4 执行或核验失败，5 预算耗尽，130 取消。
+chat 用 /exit 退出。run 仅执行一轮。工作区默认是当前目录。内置 read_file 仅访问工作区内非链接普通文件，私有登录和会话目录受保护，write_file 仅允许在已存在的 out/ 内独占创建文件。Shell 的写入范围见上文。终端在 Shell 退出码旁显示的耗时包含等待审批的时间。写入与联网按工具策略审批，桌面默认按任务联合授权，敏感动作另行确认。无交互终端或 --json 遇到审批时停止，未开放永久自动批准。日志在 ~/.local/state/yoke/events.jsonl，含调用 ID、参数摘要、状态，不保留完整对话。退出码 0 表示完成，2 配置问题，3 权限阻塞，4 执行或核验失败，5 预算耗尽，130 取消。
 
 ## 按需开启能力
 
@@ -251,7 +251,7 @@ YOKE_SEARCH_TEST=1 python -m pytest -q tests/test_live.py -k search
 
 ### 项目记忆的检查与来源
 
-开发版可用 `/memory learn on` 一次开启自动学习。用 `/memory show #A1` 查来源和截止时间，`/memory preview A1 G1` 预览批量遗忘。预览会按库列出命令。项目自动经验和待办可用 `/memory forget A1 T1` 一起删除，个人偏好和手工经验分别操作。说「继续」有多项待办时，先从本地标题选一项，再说「继续 T2」。若任务或已送达的关联约定在审批时失效，当前动作停止。重新说「继续 T2」并核对新命令。临时改口只影响本轮。说「已完成」时若有多项待办，用 `/memory tasks` 核对后输入 `/memory done T1`。普通提问也会复核已送达且匹配的项目测试命令。明确重申原约定可续期，移除来源会重算期限。详见[提交、审批和续期](automatic-memory.md#提交审批和续期)、[六项改动怎么用](automatic-memory.md#六项改动怎么用)和[按编号查阅和撤销](automatic-memory.md#按编号查阅和撤销)。
+在项目目录启动 `yoke` 后，可用 `/memory learn on` 一次开启自动学习。用 `/memory show #A1` 查来源和截止时间，`/memory preview A1 G1` 预览批量遗忘。预览会按库列出命令。项目自动经验和待办可用 `/memory forget A1 T1` 一起删除，个人偏好和手工经验分别操作。说「继续」有多项待办时，先从本地标题选一项，再说「继续 T2」。若任务或已送达的关联约定在审批时失效，当前动作停止。重新说「继续 T2」并核对新命令。临时改口只影响本轮。说「已完成」时若有多项待办，用 `/memory tasks` 核对后输入 `/memory done T1`。普通提问也会复核已送达且匹配的项目测试命令。明确重申原约定可续期，移除来源会重算期限。详见[提交、审批和续期](automatic-memory.md#提交审批和续期)、[六项改动怎么用](automatic-memory.md#六项改动怎么用)和[按编号查阅和撤销](automatic-memory.md#按编号查阅和撤销)。
 
 - `/memory add 内容` 写入常驻笔记。开启召回时，每轮请求都会携带笔记。`/memory clear` 只清空笔记。
 - `/memory propose 评审记录 团队偏好简短摘要` 提交项目经验。候选立即存入本地 SQLite，`/memory confirm 1 30` 确认后按相关性召回，有效期 30 天。删除用 `/memory forget 1`。
