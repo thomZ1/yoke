@@ -58,7 +58,10 @@ async def build(cfg, stack, skills, warning=warn):
     from .shell import development_tools
     from .web import web_tools
 
-    tools = local_tools(cfg["workspace"], skills)
+    if cfg.get("context", {}).get("result_readback") and not cfg.get("_child"):
+        tools = local_tools(cfg["workspace"], skills, readback=True)
+    else:
+        tools = local_tools(cfg["workspace"], skills)
     tools.extend(edit_tools(cfg))
     tools.extend(development_tools(cfg, stack))
     if cfg.get("web"):
@@ -123,7 +126,7 @@ async def open_session(cfg, stack, skills, model, events, approve, warning=warn)
     cfg["_project"] = Project(cfg)
     await install(cfg, stack, warning)
     tools, external = await build(cfg, stack, skills, warning)
-    return Session(
+    session = Session(
         cfg,
         model,
         tools,
@@ -133,6 +136,10 @@ async def open_session(cfg, stack, skills, model, events, approve, warning=warn)
         external=external,
         verifier=verifier_for(cfg, external),
     )
+    stack.push_async_callback(session.memory.close)
+    stack.push_async_callback(session.project.learning.close)
+    session.project.learning.start(session)
+    return session
 
 
 async def interact(session, args):
@@ -146,6 +153,15 @@ async def interact(session, args):
             return 0
         if args.command == "chat" and text.startswith("/"):
             match text.split():
+                case ["/memory", *values]:
+                    from types import SimpleNamespace
+
+                    from .workflow_commands import manage as workflow
+
+                    try:
+                        await workflow(SimpleNamespace(session=session, note=print), "memory", values)
+                    except (ValueError, OSError) as exc:
+                        warn(str(exc))
                 case ["/task", *values]:
                     from .tasks import command
 

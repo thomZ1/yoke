@@ -65,6 +65,8 @@ def parallel_tool(parent):
                 if event == "tool.start":
                     calls += 1
                     consumed += 1
+                if event in ("model.usage", "model.retry"):
+                    parent.emit(event, agent=index, batch=group, **row)
                 if event in ("tool.start", "tool.end"):
                     parent.emit("agent." + event, agent=index, batch=group, name=row["name"])
 

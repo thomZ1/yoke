@@ -2,6 +2,8 @@
 
 import time
 
+from .retry import accumulate_usage
+
 STATUS = {
     "completed": "完成",
     "cancelled": "已中断",
@@ -20,6 +22,28 @@ def dispatch_event(ui, row):
     if kind == "model.request":
         ui.state["step"] = row["step"]
         ui.progress("正在请求模型 · " + ui.state["model"])
+    elif kind == "model.usage":
+        if getattr(ui, "session", None):
+            accumulate_usage(ui.session.usage, row)
+    elif kind == "model.commentary":
+        ui.progress("已收到进度 · 等待最终结果")
+    elif kind == "memory.learned" and row["ids"]:
+        ui.note("已自动记住 " + " ".join(f"#{n}" for n in row["ids"]) + " · /memory list")
+    elif kind == "memory.learning" and row["status"] in ("skipped", "unavailable"):
+        if row.get("reason") == "project_store":
+            ui.note("项目记忆写入失败，未尝试写入共享偏好 · /memory list 核对")
+        elif row.get("reason") == "personal_store":
+            ui.note("项目库已提交，共享偏好写入失败 · /memory list 核对后可重新声明")
+        elif row.get("reason") == "sharing_changed":
+            ui.note("项目库已提交，范围或共享设置变化，未写入共享偏好")
+        elif row.get("reason") == "queue_full":
+            ui.note("提炼队列已满，最早的待提炼内容已跳过 · /memory learn 查看")
+        elif row.get("reason") == "unverified_evidence":
+            ui.note("旧提炼任务的来源无法核验，已跳过，未发送")
+        else:
+            ui.note("自动学习未完成，当前对话可继续 · /memory learn 查看")
+    elif kind == "memory.candidate":
+        ui.note("已记录偏好候选，/memory list 查看" if row["status"] == "recorded" else "偏好候选未保存")
     elif kind == "model.retry":
         ui.note(f"请求失败 {row['reason']} · 第 {row['attempt']} 次尝试 · {row['model']}")
     elif kind == "model.response":
@@ -58,6 +82,8 @@ def dispatch_event(ui, row):
         ui.note(f"{row['name']}  ·  {suffix}", "ok" if ok else "error")
     elif kind == "context.compact":
         ui.note(f"压缩上下文 · {row['before_bytes']:,} → {row['after_bytes']:,} B")
+    elif kind == "context.limit":
+        ui.note(f"必需上下文 {row['bytes']:,} B 超过限制 {row['limit_bytes']:,} B", "error")
     elif kind == "context.retry":
         ui.progress("上下文已缩减 · 正在重试")
     elif kind == "turn.end":

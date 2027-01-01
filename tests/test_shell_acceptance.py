@@ -105,7 +105,7 @@ def test_shell_gates(cli, tmp_path):
             term.send(switch + command + "\r")
             if not switch:
                 term.see("请求权限")
-                term.send("n")
+                term.decide("n")
             term.done(before)
             assert visible(calls[-1][1]) == (not switch)
             assert rows(term.audit)[-1]["code"] == 3
@@ -164,7 +164,7 @@ def test_native_boundary_and_feedback(cli, tmp_path):
             approval = view.split("请求权限")[-1]
             assert command in approval and root.name in approval and "Seatbelt" in approval
             assert not (root / "proof").exists()
-            term.send("y")
+            term.decide("y")
             term.see("QA-done", timeout=20)
             assert not select.select([listener], [], [], 0.1)[0]
         assert all(path.read_text() == sentinel for path in protected)
@@ -179,7 +179,7 @@ def test_native_boundary_and_feedback(cli, tmp_path):
         before = len(rows(term.audit))
         term.send(command + "\r")
         term.see("默认拒绝")
-        term.send("n")
+        term.decide("n")
         term.done(before)
         events = rows(term.audit)[before:]
         assert not any(event["type"] == "tool.start" for event in events)
@@ -198,7 +198,7 @@ def test_hardlink_added_while_awaiting_approval(cli, tmp_path):
         term.send("echo changed > target\r")
         term.see("默认拒绝")
         (root / "target").hardlink_to(outside)
-        term.send("y")
+        term.decide("y")
         term.done(0)
         assert rows(term.audit)[-1]["code"] == 3
         assert outside.read_text() == "original"

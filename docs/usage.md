@@ -49,7 +49,9 @@ yoke --standalone
 
 在要编辑的项目目录启动 `yoke`，或在本机模型服务运行时使用 `yoke --standalone`。用 `/status` 查看 Shell，`/tools shell` 看说明。Build + workspace 下可以提出“运行 python3 test_fee.py，根据失败信息修复 billing.py，再运行相同测试，不改测试文件”。请按实际项目替换文件名。
 
-默认使用项目已有的 `.venv`，可执行 Python 和测试，普通命令无法写入虚拟环境。`git status --short`、`git diff`、`git log --oneline` 等精确匹配的查询自动运行，支持 linked worktree。普通命令不能写 Git 元数据。批准 Shell 命令可改删项目文件，按 Y 仅批准一次，A 在本会话复用完全相同的命令，Enter 拒绝。切换模式、权限或 Shell 插件会撤销授权并回收后台任务。
+默认使用项目已有的 `.venv`，可执行 Python 和测试，普通命令无法写入虚拟环境。`git status --short`、`git diff`、`git log --oneline` 等精确匹配的查询自动运行，支持 linked worktree。普通命令不能写 Git 元数据。批准 Shell 命令可改删项目文件。切换模式、权限或 Shell 插件会撤销授权并回收后台任务。
+
+**全屏审批默认拒绝。** 核对命令和目录后，按 → 选「仅本次」，按 Enter 确认。普通 Shell 命令还可继续按 → 选择「本任务同命令」或「本会话同命令」。← 回退，Esc 或 N 直接拒绝。输入普通文字或粘贴会重置为拒绝，Y、T、A 不再授予权限。纯文本模式仍按 `[y/N]` 提示操作。
 
 前台默认 120 秒，后台默认 1800 秒。普通 Shell 离线。安装依赖请明确要求“用 pip_install 安装 colorama==0.4.6”。访问白名单里的单个地址请要求“用 shell_network 获取指定 URL，再用 `curl -fsS "$YOKE_URL"` 读取”。两者都需逐次审批。以下为可选配置，合并到 `~/.config/yoke/config.toml`，只填写可信域名和端口。
 
@@ -69,6 +71,7 @@ localhost_ports = [8000]
 ### 需要跨轮执行的任务
 
 - `yoke chat --session demo` 启动后输入 `/task start 修复失败测试 | 复现 | 修复 | 复测`。同名会话可在同一目录、路由恢复。[检查点与重试](history/20-checkpoints.md)
+- 开启自动学习后，`/task start` 可在当前分支留下待办。用 `/memory cancel T1` 撤下待办会保留命名任务的进度。在原分支且学习开启时，用 `/task clear` 清除任务会一并取消仍关联的待办。
 - `/jobs` 查看当前会话的后台进程，`/jobs logs ID` 读日志，`/jobs stop ID` 关闭。可在本机回环地址运行 [WSGI 预览](history/19-jobs.md)。
 - 在可信 Git 仓库根目录输入 `/worktree start 目标和文件路径`，独立开发和只读审查后，先 `/worktree diff` 核对，再手动确认应用。[隔离开发和撤销](history/22-worktree.md)
 - [14 项验收基准](history/23-benchmark.md)记录实际任务、受阻路径与复跑入口。
@@ -89,10 +92,12 @@ yoke chat --plain      # 保留行式输入
 
 直接运行 `yoke`，输入 `/status` 检查实际工具，输入 `/model` 选择可用模型。默认交互会读取个人 Codex 配置并启动兼容的已启用 MCP。自动发现的服务每次调用均需批准。可通过 `[imports.codex]` 下的 `enabled = false` 关闭。使用显式 `--config` 或 `yoke run` 时保留独立配置。参见[无参数启动与真实任务实测](history/06-default.md)。
 
-Plan 与 Build 在 workspace 下均支持审批联网，确认搜索词和打开的页面后分别按 Y。read-only 和 strict 继续隐藏联网工具。电脑操作需切至 Build。终端使用原生背景，无需调整系统主题。
+Plan 与 Build 在 workspace 下均支持审批联网，核对搜索词和页面地址后逐次选择批准。read-only 和 strict 继续隐藏联网工具。电脑操作需切至 Build。终端使用原生背景，无需调整系统主题。
 
-首次使用 ChatGPT 套餐先运行 `yoke login`。全屏工作台显示当前工作区、模型、模式、工具和上下文用量。执行时显示当前步骤、工具名、审批、耗时及结果。输入 `/` 或按 Ctrl+P 打开命令面板。↑↓ 选择，Enter 执行。Tab 在正文切换 Build / Plan，在菜单补全。Esc 关闭面板或中断当前任务。写入等审批只接受 Y 单次授权。Ctrl+D 或 /exit 退出。
+首次使用 ChatGPT 套餐先运行 `yoke login`。全屏工作台显示当前工作区、模型、模式、工具和上下文用量。执行时显示当前步骤、工具名、审批、耗时及结果。输入 `/` 或按 Ctrl+P 打开命令面板。↑↓ 选择，Enter 执行。Tab 在正文切换 Build / Plan，在菜单补全。Esc 关闭面板或中断当前任务。审批用 ←→ 选择，Enter 确认。Ctrl+D 或 /exit 退出。
 
+- 输入框为空时，按 Esc 后可立即输入 `/memory` 等本地命令，斜杠会保留。
+- `/new` 或 `/clear` 开启新对话。如有正在进行的记忆提炼，界面会显示进度。期间可按回车暂存一条追问，记忆按提交时刻判断先后，切换成功且范围一致时自动发送。详见[切换与召回](automatic-memory.md#切换与召回)。
 - `/model` 切换模型，`/permissions` 选择工具级沙箱，`/plugins` 管理内置工具组，`/mcp` 切换已连接服务的工具可见性。权限范围详见[工具限制](terminal-policy.md)。macOS Shell 使用系统进程沙箱，MCP 不在该边界内。
 - `/settings` 调整详情和自动压缩。`/settings save` 为当前工作区和配置文件保存服务商、模型、思考强度和终端偏好。
 - 非交互管道、`--json`、`TERM=dumb` 或 `--plain` 使用原有文本路径。更多见[终端设计和快捷键](history/05-terminal.md)与[独立终端验收](history/terminal-qa.md)。
@@ -185,7 +190,7 @@ yoke chat --provider openai --workspace examples
 
 旧参数 `--provider responses` 仍可使用。此模式独立按 API 计费。
 
-chat 用 /exit 退出。run 仅执行一轮。工作区默认是当前目录。内置 read_file 仅访问工作区内非链接普通文件，私有登录和会话目录受保护，write_file 仅允许在已存在的 out/ 内独占创建文件。Shell 的写入范围见上文。写入与联网按工具策略审批，桌面默认按任务联合授权，敏感动作另行确认。无交互终端或 --json 遇到审批时停止，未开放永久自动批准。日志在 ~/.local/state/yoke/events.jsonl，含调用 ID、参数摘要、状态，不保留完整对话。退出码 0 表示完成，2 配置问题，3 权限阻塞，4 执行或核验失败，5 预算耗尽，130 取消。
+chat 用 /exit 退出。run 仅执行一轮。工作区默认是当前目录。内置 read_file 仅访问工作区内非链接普通文件，私有登录和会话目录受保护，write_file 仅允许在已存在的 out/ 内独占创建文件。Shell 的写入范围见上文。终端在 Shell 退出码旁显示的耗时包含等待审批的时间。写入与联网按工具策略审批，桌面默认按任务联合授权，敏感动作另行确认。无交互终端或 --json 遇到审批时停止，未开放永久自动批准。日志在 ~/.local/state/yoke/events.jsonl，含调用 ID、参数摘要、状态，不保留完整对话。退出码 0 表示完成，2 配置问题，3 权限阻塞，4 执行或核验失败，5 预算耗尽，130 取消。
 
 ## 按需开启能力
 
@@ -246,12 +251,14 @@ YOKE_SEARCH_TEST=1 python -m pytest -q tests/test_live.py -k search
 
 ### 项目记忆的检查与来源
 
+在项目目录启动 `yoke` 后，可用 `/memory learn on` 一次开启自动学习。用 `/memory show #A1` 查来源和截止时间，`/memory preview A1 G1` 预览批量遗忘。预览会按库列出命令。项目自动经验和待办可用 `/memory forget A1 T1` 一起删除，个人偏好和手工经验分别操作。说「继续」有多项待办时，先从本地标题选一项，再说「继续 T2」。若任务或已送达的关联约定在审批时失效，当前动作停止。重新说「继续 T2」并核对新命令。临时改口只影响本轮。说「已完成」时若有多项待办，用 `/memory tasks` 核对后输入 `/memory done T1`。普通提问也会复核已送达且匹配的项目测试命令。明确重申原约定可续期，移除来源会重算期限。详见[提交、审批和续期](automatic-memory.md#提交审批和续期)、[六项改动怎么用](automatic-memory.md#六项改动怎么用)和[按编号查阅和撤销](automatic-memory.md#按编号查阅和撤销)。
+
 - `/memory add 内容` 写入常驻笔记。开启召回时，每轮请求都会携带笔记。`/memory clear` 只清空笔记。
 - `/memory propose 评审记录 团队偏好简短摘要` 提交项目经验。候选立即存入本地 SQLite，`/memory confirm 1 30` 确认后按相关性召回，有效期 30 天。删除用 `/memory forget 1`。
 - 代码事实请显式绑定文件，例如 `/memory propose file:pyproject.toml 项目要求 Python 3.12`。来源也可直接写已有文件名。带路径分隔符、点前缀或扩展名的来源按文件处理。只接受工作区内不超过 2 MiB 的非私密普通文件，不接受链接。无文件绑定的普通标签只按有效期管理。
 - `/memory capture` 绑定已验证并应用的提案文件和测试文件。确认和每次模型请求前核对内容摘要，隔离开发另查工作副本。文件变化、消失或无法核验时停止召回。核对新事实后另提候选，旧条目可用 forget 移除。文件恢复为原字节时原摘要重新匹配。
 - `/memory audit` 检查当前目录的历史笔记和全部候选，只显示问题类型或编号。疑似敏感笔记整份暂停使用，经验按条隔离，旧库缺少摘要的文件来源与旧提案须重新核实。检查不删除用户内容。
-- `/memory recall off` 暂停本会话两类记忆的后续注入，恢复用 `/memory recall on`。已经发出的请求、对话历史、快照以及 AGENTS.md 各自独立。要排除旧对话内容，请另开新会话。
+- `/memory recall off` 暂停本会话所有记忆的后续注入，恢复用 `/memory recall on`。已经发出的请求、对话历史、快照以及 AGENTS.md 各自独立。要排除旧对话内容，请另开新会话。
 
 可信用户配置可声明内部凭据的公共前缀。不要填写真实密钥。
 

@@ -88,7 +88,10 @@ async def test_budget_and_step_survive_compaction_restart(create):
     assert "marker" in command(t, [])
     assert await t.turn("try") == (5, "task_call_limit")
     t.tools[0].handler.assert_not_called()
-    assert "marker" in t.model.await_args.args[0][1]["content"]
+    sent = t.model.await_args.args[0]
+    saved = [i for i, row in enumerate(sent) if str(row.get("content")).startswith("Saved task ")]
+    assert len(saved) == 1 and "marker" in sent[saved[0]]["content"]
+    assert saved[0] < len(sent) - 1 and sent[-1]["content"] == "try"
     t.task["deadline"] = 0
     assert await t.turn("again") == (5, "task_deadline")
 

@@ -95,7 +95,7 @@ fallback_model="secondary"
             term.send("Write a unique marker to out/test and confirm.\r")
             panel = term.see("默认拒绝", 10)
             assert "write_file" in panel and marker in panel and "out/test" in panel
-            term.send("y")
+            term.decide("y")
             term.see("recovered-" + marker, 15)
             term.send("/exit\r")
             term.wait(lambda view: term.proc.poll() is not None, 10)

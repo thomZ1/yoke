@@ -58,7 +58,7 @@ def scenario(steps, responses, failure=None, approved=True):
         AsyncMock(return_value=approved),
         external=tools,
     )
-    session.memory.request = AsyncMock(side_effect=steps)
+    session.model = AsyncMock(side_effect=steps)
     return session, write
 
 
@@ -84,7 +84,7 @@ async def test_readback_after_unclear_send(failure):
     assert await s.turn("change") == (0, "done")
     write.assert_awaited_once_with(**ARGS, element_token=TOKEN, value="new")
     assert "private data" not in str(s.history)
-    specs = s.memory.request.await_args_list[2].args[0]
+    specs = s.model.await_args_list[2].args[1]
     assert {t["name"] for t in specs} == {PREFIX + "get_window_state", PREFIX + "list_windows"}
     assert s.approve.await_count == 3 and not s.unresolved
     s.emit.assert_any_call("tool.reviewed", call_id="edit", evidence="after")
@@ -124,7 +124,7 @@ async def test_denial_and_cancel_stop_immediately():
     assert (await s.turn("change"))[0] == 3 and not write.called
     s, write = scenario([edit()], [], asyncio.CancelledError())
     assert (await s.turn("change"))[0] == 130 and s.unresolved == {"edit"}
-    assert s.memory.request.await_count == 1
+    assert s.model.await_count == 1
 
 
 @pytest.mark.parametrize("was_new", [True, False])

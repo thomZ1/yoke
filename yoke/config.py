@@ -42,7 +42,21 @@ def _validate(cfg):
                 raise ValueError(f"Expected [{key}.{name}] table")
             if key != "providers":
                 _check_flags(f"{key}.{name}", entry, "required", "enabled")
-    _check_flags("memory", cfg.get("memory", {}), "recall")
+    _check_flags("memory", cfg.get("memory", {}), "recall", "auto_propose")
+    ctx = cfg.get("context", {})
+    _check_flags("context", ctx, "semantic_compact", "result_readback", "compact_skill_index")
+    if ctx.get("tool_search", "auto") not in ("off", "auto", "portable", "native"):
+        raise ValueError("context.tool_search must be off, auto, portable or native")
+    for key, lower, upper in (
+        ("tool_search_threshold", 1, 100000),
+        ("tool_preselect", 0, 32),
+        ("native_compact_threshold", 0, 10000000),
+        ("result_preview_bytes", 1024, 65536),
+    ):
+        if key in ctx and (type(ctx[key]) is not int or not lower <= ctx[key] <= upper):
+            raise ValueError(f"context.{key} must be an integer in {lower}..{upper}")
+    if ctx.get("semantic_compact") and ctx.get("native_compact_threshold"):
+        raise ValueError("Choose only one of semantic_compact and native_compact_threshold")
     _check_flags("web", cfg.get("web", {}), "enabled", "fetch_original")
 
 

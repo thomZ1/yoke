@@ -8,6 +8,7 @@ from yoke import verification as v
 from yoke.core import Session
 from yoke.local import local_tools
 from yoke.project import Project
+from yoke.tasks import request_history
 
 
 @pytest.fixture
@@ -119,14 +120,14 @@ async def test_recall_off_and_forget(project, tmp_path):
     cfg = dict(workspace=tmp_path, zone=ZoneInfo("UTC"), _project=project)
     s = Session(cfg, AsyncMock(), [], None, Mock(), AsyncMock())
     await s.begin("Orchid")
-    assert "tag-123" in s.history[0]["content"]
+    assert "tag-123" in str(request_history(s))
     project.change(["recall", "off"])
     await s.begin("Orchid")
-    assert "tag-123" not in s.history[0]["content"]
+    assert "tag-123" not in str(request_history(s))
     project.change(["recall", "on"])
     project.change(["forget", "1"])
     await s.begin("Orchid")
-    assert "tag-123" not in s.history[0]["content"]
+    assert "tag-123" not in str(request_history(s))
 
 
 def test_private_store_rejects_link(project, tmp_path):

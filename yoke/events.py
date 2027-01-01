@@ -45,14 +45,16 @@ class Events:
     def __call__(self, event, **data):
         if event == "turn.start":
             self.turn, self.step = uuid.uuid4().hex, 0
-        self.step = data.pop("step", self.step)
+        step = data.pop("step", self.step)
+        if "turn_id" not in data:
+            self.step = step
         self.seq += 1
         row = dict(
             type=event,
             seq=self.seq,
             session_id=self.session,
-            turn_id=self.turn,
-            step=self.step,
+            turn_id=data.pop("turn_id", self.turn),
+            step=step,
             at=datetime.now(timezone.utc).isoformat(),
             **data,
         )
@@ -61,6 +63,8 @@ class Events:
             print(dump({k: v for k, v in row.items() if k != "answer"}), file=log, flush=True)
             if event in ("tool.start", "tool.end", "tool.reviewed"):
                 os.fsync(log.fileno())
+        if event == "turn.end":
+            self.turn, self.step = None, 0
         if self.observer:
             self.observer(row)
         elif self.machine:

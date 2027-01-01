@@ -1,0 +1,6 @@
+#!/bin/sh
+# Use this checkout even if the caller has a different yoke on PATH.
+set -eu
+base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+export PYTHONPATH="$base"
+exec "$base/.venv/bin/python" -P -B -m yoke "$@"

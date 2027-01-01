@@ -62,3 +62,26 @@ def pytest_collection_modifyitems(config, items):
     if excluded:
         config.hook.pytest_deselected(items=excluded)
         items[:] = selected
+
+
+@pytest.fixture
+def memory_session(tmp_path, monkeypatch):
+    """Reopen isolated stores across sessions, without touching the user's HOME."""
+    from unittest.mock import AsyncMock, Mock
+    from zoneinfo import ZoneInfo
+
+    from yoke.core import Session
+    from yoke.project import Project
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    def create(workspace="project", route="one", *, provider="mock", response=None):
+        root = tmp_path / workspace
+        root.mkdir(exist_ok=True)
+        cfg = dict(workspace=root, zone=ZoneInfo("UTC"), provider=provider, model="test", route_id=route)
+        cfg["_project"] = Project(cfg)
+        if response is None:
+            response = [dict(type="message", content=[dict(type="output_text", text="ok")])]
+        return Session(cfg, AsyncMock(return_value=response), [], None, Mock(), AsyncMock())
+
+    return create

@@ -4,8 +4,11 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from . import memory_dispatch
 from .effort import effort_value
-from .tools import Stop
+from .protocol import confirmed, management
+from .retry import check_limit, report_usage
+from .tools import Stop, dump
 
 
 def choose_provider(requested, api_ready, status):
@@ -16,43 +19,58 @@ def choose_provider(requested, api_ready, status):
     return "openai" if requested == "responses" else requested
 
 
-def _confirmed(status, items, hosted):
-    action = "web_search_call" if hosted else "function_call"
-    if (
-        status != "completed"
-        or not isinstance(items, list)
-        or any(
-            not isinstance(i, dict)
-            or i.get("status", "completed") != "completed"
-            or i.get("type") not in ("message", "reasoning", action)
-            for i in items
-        )
-    ):
-        raise Stop(4, "incomplete_response")
-    return items
-
-
 def responses(client, model_name, effort=None):
     """OpenAI SDK path, including encrypted reasoning for stateless follow-up."""
 
-    async def model(history, specs, include=None):
-        from openai import APIStatusError
+    # Also cover preconfigured SDK clients supplied by embedders.
+    memory_dispatch.protect(getattr(client, "_client", None))
+
+    def payload(history, specs, include=None, *, compact_threshold=0):
+        return dict(
+            model=model_name,
+            input=history,
+            tools=specs,
+            store=False,
+            include=include or ["reasoning.encrypted_content"],
+            **_reasoning(model.effort),
+            **(management(compact_threshold) if include is None else {}),
+        )
+
+    async def model(history, specs, include=None, *, compact_threshold=0):
+        body = payload(history, specs, include, compact_threshold=compact_threshold)
+        return await send_payload(body, model.audit, None, hosted=include is not None)
+
+    async def send_payload(body, audit, limit, *, hosted=False):
+        from openai import APIConnectionError, APIStatusError
 
         try:
-            result = await client.responses.create(
-                model=model_name,
-                input=history,
-                tools=specs,
-                store=False,
-                include=include or ["reasoning.encrypted_content"],
-                **_reasoning(model.effort),
-            )
+            result = await client.responses.create(**body)
+        except APIConnectionError as exc:
+            # Some SDK versions wrap exceptions raised by HTTPX request hooks.
+            if isinstance(exc.__cause__, (Stop, memory_dispatch.Changed)):
+                raise exc.__cause__ from None
+            raise
         except APIStatusError as exc:
             if exc.code == "context_length_exceeded":
                 raise Stop(4, "context_overflow") from None
             raise
+        usage = getattr(result, "usage", None)
+        if hasattr(usage, "model_dump"):
+            usage = usage.model_dump(mode="json")
+        report_usage(audit, body["model"], usage)
         items = [item.model_dump(mode="json", exclude_none=True) for item in result.output or []]
-        return _confirmed(result.status, items, include is not None)
+        return confirmed(
+            result.status,
+            items,
+            hosted=hosted,
+            search=any(t.get("type") == "tool_search" for t in body["tools"]),
+            compact="context_management" in body,
+        )
+
+    model.send_payload = send_payload
+    model.payload = payload
+    model.audit = lambda *a, **kw: None
+    model.responses_route = "sdk"
 
     model.effort = effort
     return model
@@ -142,7 +160,9 @@ async def _stream(client, endpoint, payload, progress):
         if response.headers.get("content-type", "").startswith("application/json"):
             await response.aread()
             return response.json()
-        return dict(status="completed", output=await completed(response, progress))
+        data = dict(status="completed")
+        data["output"] = await completed(response, progress, data)
+        return data
 
 
 def compatible(client, url, model, protocol, deepseek=False, *, effort=None, stream=False, options=None):
@@ -152,10 +172,11 @@ def compatible(client, url, model, protocol, deepseek=False, *, effort=None, str
         raise ValueError("stream=true requires Responses protocol")
     from .retry import infer, recovery
 
+    memory_dispatch.protect(client)
     models = recovery(model, options or {})
     endpoint = url + ("/chat/completions" if chat else "/responses")
 
-    async def request(history, specs, include=None):
+    def build_payload(history, specs, include=None, *, compact_threshold=0):
         if chat:
             tools = [
                 dict(type="function", function={k: v for k, v in spec.items() if k != "type"})
@@ -173,26 +194,54 @@ def compatible(client, url, model, protocol, deepseek=False, *, effort=None, str
             if not deepseek:
                 payload["store"] = False
         payload.update(_reasoning(request.effort, chat, deepseek))
+        if stream:
+            payload["stream"] = True
+        if include is None and request.responses_route:
+            payload.update(management(compact_threshold))
+            if "context_management" in payload or any(t.get("type") == "tool_search" for t in specs):
+                payload["include"] = ["reasoning.encrypted_content"]
+        return payload
+
+    async def request(history, specs, include=None, *, compact_threshold=0):
+        payload = build_payload(history, specs, include, compact_threshold=compact_threshold)
+        return await send_payload(payload, request.audit, None, hosted=include is not None)
+
+    async def send_payload(payload, audit, limit, *, hosted=False):
         try:
             if stream:
-                payload["stream"] = True
                 data = await _stream(client, endpoint, payload, request.progress)
+                report_usage(audit, model, data.get("usage"))
             else:
 
                 async def send(chosen):
-                    response = await client.post(endpoint, json=dict(payload, model=chosen))
+                    body = payload
+                    if chosen != payload["model"]:
+                        body = dict(payload, model=chosen)
+                        check_limit(len(dump(body).encode()), limit, audit)
+                    response = await client.post(endpoint, json=body)
                     _check_status(response)
                     return response.json()
 
                 # Hosted tools may have side effects. Never replay them.
-                data = await infer(send, models if include is None else [model], request.audit)
+                data = await infer(send, [model] if hosted else models, audit)
         except httpx.ConnectError:
             if urlsplit(url).hostname in ("localhost", "127.0.0.1", "::1"):
                 raise Stop(4, "未连上本地模型服务，请检查服务是否运行及 base_url 端口。") from None
             raise
         if chat:
             return _items(data["choices"][0], deepseek)
-        return _confirmed(data.get("status"), data.get("output"), include is not None)
+        return confirmed(
+            data.get("status"),
+            data.get("output"),
+            hosted=hosted,
+            search=any(t.get("type") == "tool_search" for t in payload["tools"]),
+            compact="context_management" in payload,
+        )
+
+    request.send_payload = send_payload
+    request.attempt_limit = 1 if stream else len(models)
+    request.payload = build_payload
+    request.responses_route = None if chat or deepseek or len(set(models)) > 1 else "compatible"
 
     request.effort = effort
     request.progress = None
@@ -229,7 +278,11 @@ async def api_model(stack, cfg):
             base_url=url,
             max_retries=0,
             timeout=timeout,
-            http_client=httpx.AsyncClient(follow_redirects=False, trust_env=False),
+            http_client=httpx.AsyncClient(
+                follow_redirects=False,
+                trust_env=False,
+                event_hooks={"request": [memory_dispatch.before_send]},
+            ),
         )
         return responses(await stack.enter_async_context(sdk), model, effort)
 

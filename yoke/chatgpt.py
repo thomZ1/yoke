@@ -4,7 +4,10 @@ import json
 
 import httpx
 
+from . import memory_dispatch
 from .oauth import AuthError
+from .protocol import confirmed, discovered, functions, management, namespace
+from .retry import report_usage
 from .tools import Stop, ToolError, dump
 
 API = "https://api.openai.com/v1"
@@ -18,7 +21,10 @@ def check_overflow(data):
         raise Stop(4, "context_overflow")
 
 
-async def completed(response, progress=None):
+async def completed(response, progress=None, metadata=None):
+    # Extraction shares the model with the interactive turn, but not its status line.
+    if memory_dispatch.extracting():
+        progress = None
     # Some streams end with an empty snapshot. Buffer completed items but
     # never expose them to dispatch until response.completed arrives.
     lines, finished, received = [], {}, 0
@@ -70,6 +76,8 @@ async def completed(response, progress=None):
                 isinstance(i, dict) and i.get("type") for i in items
             ):
                 raise Stop(4, "invalid_chatgpt_output")
+            if metadata is not None:
+                metadata["usage"] = result.get("usage")
             return items
     raise Stop(4, "incomplete_response")
 
@@ -159,12 +167,15 @@ class ChatGPT(HostedSearch):
     def __init__(self, auth, client):
         super().__init__(self._infer)
         self.auth, self.client = auth, client
+        memory_dispatch.protect(client)
         self.model = self.effort = self.progress = None
+        self.audit = lambda *a, **kw: None
+        self.responses_route = "chatgpt"
 
     def select(self, slug, effort=None):
         self.model, self.effort = slug, effort
 
-    async def _request(self, body=None):
+    async def _request(self, body=None, audit=None):
         try:
             token = await self.auth.token()
         except AuthError:
@@ -188,7 +199,10 @@ class ChatGPT(HostedSearch):
                             check_overflow(data.get("error"))
                     raise Stop(4, f"chatgpt_http_{response.status_code}")
                 if body is not None:
-                    return await completed(response, self.progress)
+                    metadata = {}
+                    items = await completed(response, self.progress, metadata)
+                    report_usage(audit or self.audit, body["model"], metadata["usage"])
+                    return items
                 await response.aread()
                 rows = response.json()["models"]
                 if not isinstance(rows, list):
@@ -208,7 +222,7 @@ class ChatGPT(HostedSearch):
     async def models(self):
         return await self._request()
 
-    async def _infer(self, history, tools, include):
+    def _body(self, history, tools, include):
         if not self.model:
             raise Stop(4, "chatgpt_model_required")
         body = dict(
@@ -216,32 +230,34 @@ class ChatGPT(HostedSearch):
         )
         if self.effort:
             body["reasoning"] = dict(effort=self.effort)
-        return await self._request(body)
+        return body
 
-    async def __call__(self, history, specs):
-        tools = (
-            [dict(type="namespace", name="yoke", description="Yoke tools", tools=specs)] if specs else []
+    async def _infer(self, history, tools, include):
+        return await self._request(self._body(history, tools, include))
+
+    def payload(self, history, specs, *, compact_threshold=0):
+        body = self._body(history, namespace(specs), ["reasoning.encrypted_content"])
+        body.update(management(compact_threshold))
+        return body
+
+    async def __call__(self, history, specs, *, compact_threshold=0):
+        body = self.payload(history, specs, compact_threshold=compact_threshold)
+        return await self.send_payload(body, self.audit, None)
+
+    async def send_payload(self, body, audit, limit):
+        history, specs = body["input"], body["tools"]
+        items = confirmed(
+            "completed",
+            await self._request(body, audit),
+            search=any(t.get("type") == "tool_search" for t in specs),
+            compact="context_management" in body,
         )
-        items = await self._infer(history, tools, ["reasoning.encrypted_content"])
+        names = {spec["name"] for spec in (*functions(specs), *discovered(history))}
         for item in items:
-            if item.get("status", "completed") != "completed":
-                raise Stop(4, "incomplete_response")
-            if item["type"] == "function_call":
-                if (
-                    item.get("namespace") != "yoke"
-                    or not isinstance(item.get("arguments"), str)
-                    or not any(item.get("name") == spec["name"] for spec in specs)
-                ):
-                    raise Stop(4, "invalid_chatgpt_call")
-            elif item["type"] == "message":
-                content = item.get("content")
-                if not isinstance(content, list) or any(
-                    not isinstance(p, dict)
-                    or not p.get("type")
-                    or (p["type"] == "output_text" and not isinstance(p.get("text"), str))
-                    for p in content
-                ):
-                    raise Stop(4, "invalid_chatgpt_message")
-            elif item["type"] != "reasoning":
-                raise Stop(4, "unexpected_chatgpt_action")
+            if item["type"] == "function_call" and (
+                item.get("namespace") != "yoke"
+                or not isinstance(item.get("arguments"), str)
+                or item.get("name") not in names
+            ):
+                raise Stop(4, "invalid_chatgpt_call")
         return items

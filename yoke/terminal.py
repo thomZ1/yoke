@@ -6,6 +6,7 @@ assembly point for the prompt_toolkit Application.
 """
 
 import asyncio
+import sqlite3
 import time
 
 from prompt_toolkit.application import Application
@@ -15,7 +16,8 @@ from prompt_toolkit.layout import FormattedTextControl, HSplit, Layout, Window
 from prompt_toolkit.layout.processors import AfterInput, ConditionalProcessor
 from prompt_toolkit.widgets import TextArea
 
-from . import commands, view
+from . import commands, handoffs, view
+from .memory_flow import Submission
 from .terminal_events import dispatch_event
 from .terminal_keys import ROUTE_COMMANDS, build_keybindings
 from .tools import Stop, dump
@@ -47,7 +49,8 @@ class Terminal:
         self.task = self.decision = None
         self.queue = asyncio.Queue()
         self.draft = None
-        self.changing = False
+        self.changing = None
+        self.held_question = None
         self.started = time.monotonic()
         self.state = dict(
             mode="…",
@@ -67,7 +70,9 @@ class Terminal:
             multiline=True,
             history=InMemoryHistory(),
             prompt=[("class:prompt", "  ❯ ")],
-            read_only=Condition(lambda: bool(self.decision or self.panel not in ("", "slash"))),
+            read_only=Condition(
+                lambda: bool(self.decision or self.held_question or self.panel not in ("", "slash"))
+            ),
             input_processors=[
                 ConditionalProcessor(
                     AfterInput([("class:placeholder", "输入任务，或按 / 选择命令")]),
@@ -169,14 +174,40 @@ class Terminal:
         key = self.session.policy.grant_key(tool, args, target)
         reusable = bool(key)
         scope = self.session.policy.desktop.mode if tool.name == "desktop_request" else None
-        self.state.update(approval=info, scroll=0, reusable=reusable, desktop_scope=scope)
+        self.state.update(
+            approval=info, approval_index=0, scroll=0, reusable=reusable, desktop_scope=scope
+        )
         self.progress("等待批准")
         try:
             return await self.decision
         finally:
             self.decision = None
-            self.state.update(approval="", scroll=0, reusable=False)
+            self.state.update(approval="", approval_index=0, scroll=0, reusable=False)
             self.app.invalidate()
+
+    def submitted(self, text, *, new_chat=False):
+        try:
+            return Submission.collect(self.session, text, new_chat=new_chat)
+        except handoffs.Unavailable as error:
+            self.warn(str(error))
+        except (OSError, ValueError, sqlite3.Error):
+            self.warn("无法核对记忆范围，输入已保留，请稍后重试")
+
+    def hold_question(self):
+        if self.session and not self.held_question:
+            self.held_question = self.submitted(self.text.strip(), new_chat=True)
+            self.state["question_held"] = bool(self.held_question)
+
+    def finish_switch(self, committed):
+        self.changing = None
+        held, self.held_question = self.held_question, None
+        self.state["question_held"] = False
+        if held:
+            if committed and held.matches(self.session) and self.text.strip() == held.text:
+                self.queue.put_nowait(held)
+                self.editor.buffer.reset(append_to_history=True)
+            else:
+                self.note("切换未完成或范围已变化，追问保留在输入框，未发送")
 
     async def switch(self, args):
         route = Route(args, self)
@@ -222,6 +253,8 @@ class Terminal:
         if text.startswith("/") and " " not in text and "\n" not in text:
             query = text[1:].lower()
             rows = [("/" + k, v) for k, v in commands.COMMANDS.items() if query in k or query in v]
+            if query in commands.ALIASES:
+                rows.append((text, commands.COMMANDS[commands.ALIASES[query]]))
             rows.sort(key=lambda row: row[0] != text)
             self.open_menu("slash", "命令", rows)
         elif self.panel == "slash":
@@ -232,6 +265,14 @@ class Terminal:
 
     async def handle(self, text):
         self.close_guide()
+        submission = text if isinstance(text, Submission) else None
+        if submission:
+            text = submission.text
+            if not submission.matches(self.session):
+                if not self.text:
+                    self.editor.buffer.text = text
+                self.warn("范围已变化，输入未发送，请核对后重试")
+                return
         if text is None:
             await self.switch(self.args)
         elif text.startswith("/"):
@@ -246,7 +287,7 @@ class Terminal:
             self.note(text, "user")
             session.cfg["skill"] = self.next_skill or self.args.skill
             self.next_skill = None
-            await session.turn(text)
+            await session.turn(text, submission=submission)
             session.memory.save()
         else:
             self.warn("未连接模型 · 使用 /model 或在终端执行 yoke login")
@@ -256,11 +297,14 @@ class Terminal:
             text = await self.queue.get()
             self.started = time.monotonic()
             self.state.update(busy=True, step=0, activity="正在处理", scroll=0)
+            previous = self.route
+            committed = False
             self.task = asyncio.create_task(self.handle(text))
             try:
                 await self.task
                 if asyncio.current_task().cancelling():
                     return
+                committed = self.route is not previous
                 if not self.state["step"]:
                     self.progress("就绪")
             except asyncio.CancelledError:
@@ -278,8 +322,8 @@ class Terminal:
                 self.warn(f"操作未完成 · {reason}")
                 self.progress("保留原会话" if self.session else "未连接 · /model 选择模型")
             finally:
-                if text and text.split()[0] in ROUTE_COMMANDS:
-                    self.changing = False
+                if isinstance(text, str) and text and text.split()[0] in ROUTE_COMMANDS:
+                    self.finish_switch(committed)
                 self.task = None
                 self.state["busy"] = False
                 if not self.panel and self.draft is not None and not self.text:

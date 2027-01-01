@@ -154,7 +154,7 @@ def tools(request):
 
 
 def decide(t, answer, before):
-    t.send(answer)
+    t.decide(answer)
     t.done(before)
     t.wait(lambda view: "请求权限" not in view)
     assert [r["allowed"] for r in rows(t.audit)[before:] if r["type"] == "approval"] == [answer == "y"]
@@ -180,6 +180,10 @@ def test_default_skill_and_mcp(default_tty, tmp_path):
     instructions = first["input"][0]
     assert instructions["role"] == "developer" and "You are Yoke" in instructions["content"]
     assert all(name in instructions["content"] for name in ("local-check", "second-check"))
+    # A registry version is a local fact even when public web search is available.
+    assert "web_search" in tools(first)
+    assert "workspace or private registry facts" in instructions["content"]
+    assert "public releases or explicit web lookups" in instructions["content"]
     assert "CHECK-752" not in json.dumps(first)
     assert "CHECK-752" in second["input"][-1]["output"]
 

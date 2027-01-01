@@ -103,3 +103,8 @@ def test_failure_does_not_reintroduce_welcome():
     state = HOME | dict(history=[("error", "目标已改变")], command_failed=True)
     view = plain(render(state, 74, 19))
     assert "目标已改变" in view and "/permissions" not in view
+
+
+def test_cold_start_displays_estimate():
+    line = plain(footer({"tokens": 4942, "window": 128000}, 100))
+    assert "≈3.9%" in line
