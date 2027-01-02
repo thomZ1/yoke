@@ -13,7 +13,7 @@
 | 想直接用 Yoke 开发 | [配置模型](docs/providers.md) | [终端操作](docs/usage.md#终端工作台) 和 [权限](docs/terminal-policy.md) |
 | 想接入外部工具 | [Skill 与 MCP](docs/mcp.md) | [示例配置](examples/yoke.toml) 和 [macOS 桌面控制](docs/macos.md) |
 | 想从头理解整个项目 | [架构与源码顺序](docs/architecture.md) | [沿 Git 历史读开发过程](docs/development-guide.md) |
-| 想让 Yoke 记住任务和项目约定 | [自动记忆与使用示例](docs/automatic-memory.md) | `/memory learn on` · [合入前独立验收](docs/history/40-tui-merge-acceptance.md) |
+| 想让 Yoke 记住任务和项目约定 | [自动记忆与使用示例](docs/automatic-memory.md) | `/memory learn on` · [合入前独立验收](docs/history/43-premerge-memory.md) |
 | 想了解多 Agent、记忆与自我开发 | [二期实现与限制](docs/history/25-rsi.md) | [隔离工作树实验](docs/history/rsi-lab.md) 和 [第三期计划](docs/phase3.md) |
 | 想查某项功能是否可用 | [功能地图与实测证据](docs/feature-map.md) | [测试方法](docs/testing.md) 和 [公开题结果](docs/history/28-bench.md) |
 

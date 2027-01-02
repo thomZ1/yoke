@@ -105,6 +105,7 @@ class Route:
                 session.memory.save()  # New label only. Never overwrite a previous session.
             else:
                 session.memory.restore()
+            session.project.learning.start(session)
             self.ready.set_result(session)
             await self.stop.wait()
 

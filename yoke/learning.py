@@ -9,7 +9,15 @@ from dataclasses import dataclass
 from inspect import getattr_static
 from typing import NamedTuple
 
-from . import handoffs, memory_clock, memory_dispatch, memory_extract, memory_index, memory_queue
+from . import (
+    handoffs,
+    memory_clock,
+    memory_dispatch,
+    memory_extract,
+    memory_index,
+    memory_queue,
+    memory_sessions,
+)
 from .experience import Experience
 from .memory_guard import branch_key
 from .memory_preferences import shared_facet
@@ -28,6 +36,7 @@ def _setup(db):
     if "topic_schema" not in {r[1] for r in db.execute("PRAGMA table_info(learning)")}:
         db.execute("ALTER TABLE learning ADD COLUMN topic_schema INTEGER DEFAULT 0")
     memory_queue.ensure(db)
+    memory_sessions.ensure(db)
     handoffs.ensure(db)
 
 
@@ -192,6 +201,7 @@ class Learning:
                     )
                     if parts == ["off"]:
                         memory_queue.clear(db, self.route)
+                        db.execute("DELETE FROM learning_turns WHERE route=?", (self.route,))
                         if self.worker:
                             self.worker.cancel()
                 else:
@@ -204,10 +214,15 @@ class Learning:
         if enabled:
             with self.exp._open() as db:
                 queue = memory_queue.count(db, self.route)
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='learning_turns'").fetchone():
+                    queue += db.execute(
+                        "SELECT count(*) FROM (SELECT DISTINCT branch,session FROM learning_turns WHERE route=?)",
+                        (self.route,),
+                    ).fetchone()[0]
         return (
             f"本项目自动学习 {'on' if enabled else 'off'} · 个人偏好共享 {'on' if share else 'off'} · "
-            f"召回 {'on' if self.project.recall_enabled else 'off'} · 待提炼 {queue}\n"
-            "仅当前工作区与服务地址 · 开启后后台可能调用当前模型，产生用量 · /memory tasks · /memory list"
+            f"召回 {'on' if self.project.recall_enabled else 'off'} · 待提炼 {queue} 个会话\n"
+            "仅当前工作区与服务地址 · 空闲 6 小时后由其他主会话启动提炼，可能产生模型用量 · /memory tasks · /memory list"
         )
 
     def sync_named(
@@ -302,59 +317,189 @@ class Learning:
             files = None
         return _Capture((self.route, branch), version, settings, files, closing, task is not None)
 
+    def touch(self, session, capture):
+        with self.exp._open(create=True) as db:
+            if capture.applicable(self.exp, _state(db, self.route)):
+                memory_sessions.record(db, session, capture.scope, capture.version, None)
+
     def finish(self, session, text):
         capture = getattr(session, "_capture", None)
         if not capture:
             return bool(self.state()[0])
-        if self.exp.guard.sensitive(text) or not memory_extract.allowed(text):
-            return True
-        scope, version, files = capture.scope, capture.version, capture.files
-        branch = scope[1]
         with self.exp._open(create=True) as db:
             settings = _state(db, self.route)
             if not capture.applicable(self.exp, settings):
                 return True
-            share = capture.sharing(settings)
-            invalid = memory_queue.invalid_facets(self.exp.root, files)
-            direct, pending = memory_extract.resolve(text, invalid)
-            if not capture.named:
-                if capture.closing:
-                    handoffs.close_target(db, self.exp, capture.closing, version)
-                else:
-                    handoffs.update(db, scope, text, version=version)
-            personal = [f for f in direct if share and f.global_scope]
-            local = [f for f in direct if not f.global_scope]
-            ids = self._apply(db, local, branch, version, files)
-            for f in pending:
-                if f.correction:
-                    self.exp.retire(
-                        f.facet,
-                        branch=branch,
-                        version=version,
-                        db=db,
-                        quote=f.content,
-                        source=_source(f),
-                        files=memory_queue.bindings(f.facet, files),
+            memory_sessions.ensure(db)
+            evidence = None
+            if not self.exp.guard.sensitive(text) and memory_extract.allowed(text):
+                invalid = memory_queue.invalid_facets(self.exp.root, capture.files)
+                direct, pending = memory_extract.resolve(text, invalid)
+                direct = [f for f in direct if not f.global_scope or capture.sharing(settings)]
+                for f in direct + pending:
+                    if not f.global_scope and f.correction:
+                        self.exp.retire(
+                            f.facet,
+                            branch=capture.scope[1],
+                            version=capture.version,
+                            db=db,
+                            quote=f.content,
+                            source=_source(f),
+                            files=memory_queue.bindings(f.facet, capture.files),
+                        )
+                goals = [] if capture.named else handoffs.reminders(text)
+                closed_pending = (
+                    not capture.named
+                    and handoffs.is_closure(text)
+                    and memory_sessions.close_pending(db, session, capture.scope, capture.version)
+                )
+                if capture.closing and not closed_pending:
+                    handoffs.close_target(db, self.exp, capture.closing, capture.version)
+                if direct or pending or goals:
+                    evidence = dict(
+                        quotes=[f.content for f in direct + pending],
+                        files=capture.files,
+                        goals=goals,
+                        goals_checked=True,
+                        links=memory_extract.topics(text) if len(goals) == 1 else [],
+                        epoch=settings.share_epoch,
                     )
-            evicted = memory_queue.enqueue(db, *scope, version, pending, files or {})
-            ready = memory_queue.ready(db, *scope)
-        if personal:
+            memory_sessions.record(db, session, capture.scope, capture.version, evidence)
+        return True
+
+    def record_repair(self, session, branch, test, fact, files):
+        import time
+
+        self.exp.guard.require_safe(fact)
+        with self.exp._open(create=True) as db:
+            if not _state(db, self.route).enabled or branch != branch_key(self.exp.root):
+                raise ValueError
+            memory_sessions.record(
+                db,
+                session,
+                (self.route, branch),
+                time.time_ns(),
+                dict(repair=test, fact=fact, files=files),
+            )
+
+    def release(self, session):
+        try:
+            return self._release(session)
+        except _ERRORS:
+            session.emit("memory.learning", status="unavailable", reason="project_store")
+            return False
+
+    def _release(self, session):
+        branch = branch_key(self.exp.root)
+        if not branch:
+            return
+        with self.exp._open(create=True) as db:
+            settings = _state(db, self.route)
+            if not settings.enabled:
+                return
+            _setup(db)
+            skipped = db.execute(
+                "DELETE FROM learning_queue WHERE route=? AND session IS NULL", (self.route,)
+            ).rowcount
+            learned = []
+            evicted = False
+            personal = []
+            sessions = {}
+            versions, due = memory_sessions.due(db, session, (self.route, branch))
+            for row in due:
+                sessions.setdefault(row["session"], []).append(row)
+            for rows in sessions.values():
+                ids, shared, overflow = self._publish(db, branch, rows, settings)
+                learned.extend(ids)
+                personal.extend(shared)
+                evicted |= bool(overflow)
+                versions.append(rows[-1]["version"])
+            ready = [
+                v
+                for v in versions
+                if db.execute("SELECT 1 FROM learning_queue WHERE version=?", (v,)).fetchone()
+            ]
+        if skipped:
+            session.emit("memory.learning", status="skipped", reason="unverified_evidence")
+        if evicted:
+            session.emit("memory.learning", status="skipped", reason="queue_full")
+        if learned:
+            session.emit("memory.learned", ids=learned, mode="background")
+        for capture, facts in personal:
             try:
-                ids.extend(self._save_shared(capture, personal))
+                ids = self._save_shared(capture, facts)
             except _Paused:
                 session.emit("memory.learning", status="skipped", reason="sharing_changed")
             except _ERRORS:
                 session.emit("memory.learning", status="unavailable", reason="personal_store")
-        if evicted:
-            session.emit("memory.learning", status="skipped", reason="queue_full")
-        if ids:
-            session.emit("memory.learned", ids=ids, mode="direct")
-        if ready:
-            try:
-                self.start(session)
-            except _ERRORS:
-                session.emit("memory.learning", status="unavailable")
-        return True
+            else:
+                if ids:
+                    session.emit("memory.learned", ids=ids, mode="background")
+        return ready
+
+    def _publish(self, db, branch, rows, settings):
+        latest = {}
+        ids = []
+        for row in rows:
+            data = json.loads(row["evidence"])
+            files = data["files"]
+            db.execute("DELETE FROM learning_turns WHERE version=?", (row["version"],))
+            if "repair" in data:
+                if not memory_queue.invalid_facets(self.exp.root, files):
+                    ident = self.exp.learn(
+                        "repair:" + data["repair"],
+                        data["fact"],
+                        source="已验证修复",
+                        branch=branch,
+                        db=db,
+                        version=row["version"],
+                        verified=files,
+                    )
+                    if ident:
+                        ids.append(f"A{ident}")
+                continue
+            direct, pending = memory_extract.resolve(
+                "\n".join(data["quotes"]), memory_queue.invalid_facets(self.exp.root, files)
+            )
+            scope = (self.route, branch)
+            handoffs.save_reminders(
+                db,
+                scope,
+                data["goals"],
+                data["links"],
+                row["version"],
+                legacy=not data.get("goals_checked"),
+            )
+            for f in direct + pending:
+                if f.global_scope and (not settings.share or data["epoch"] != settings.share_epoch):
+                    continue
+                key = f.global_scope, f.facet
+                latest.pop(key, None)
+                latest[key] = (f, row["version"], files, f in pending)
+        origins = {}
+        queued = []
+        personal = []
+        for f, version, files, needs_model in latest.values():
+            if f.global_scope:
+                personal.append((_Capture(scope, version, settings, files, None, False), [f]))
+            elif needs_model:
+                queued.append(f)
+                origins[f.facet] = (version, files)
+            else:
+                ids.extend(self._apply(db, [f], branch, version, files, origin="background"))
+        overflow = False
+        if queued:
+            overflow = memory_queue.enqueue(
+                db,
+                self.route,
+                branch,
+                rows[-1]["version"],
+                queued,
+                {},
+                origins=origins,
+                session_id=rows[0]["session"],
+            )
+        return ids, personal, overflow
 
     def start(self, session):
         if session.cfg.get("_child") or self.worker and not self.worker.done():
@@ -363,15 +508,16 @@ class Learning:
             return
         self.worker = asyncio.create_task(self._run(session))
 
-    def _claim(self):
+    def _claim(self, versions=None):
         with self.exp._open(create=True) as db:
             if _state(db, self.route).enabled and (branch := branch_key(self.exp.root)):
                 _upgrade_topics(db, self.route)
-                return memory_queue.claim(db, self.route, branch)
+                return memory_queue.claim(db, self.route, branch, versions)
 
     async def _run(self, session):
         try:
-            while (row := self._claim()) is not None:
+            versions = self.release(session)
+            while versions and (row := self._claim(versions)) is not None:
                 if not await self._process(session, row):
                     break
         except _ERRORS:
@@ -431,14 +577,11 @@ class Learning:
                 live, files = self._current(db, row)
                 facts = [f for f in facts if (f.facet, f.content) in live and not f.global_scope]
                 memory_queue.complete(db, row)
-                ids = self._apply(
-                    db,
-                    facts,
-                    row["branch"],
-                    row["version"],
-                    files,
-                    origin="background",
-                )
+                ids = []
+                origins = json.loads(row["origins"] or "{}")
+                for f in facts:
+                    version, bound = origins.get(f.facet, (row["version"], files))
+                    ids.extend(self._apply(db, [f], row["branch"], version, bound, origin="background"))
                 if row["branch"] != branch_key(self.exp.root):
                     raise _Paused
         except (_Paused, asyncio.CancelledError) as error:

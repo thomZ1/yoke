@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock, Mock
 from zoneinfo import ZoneInfo
 
 import pytest
+from idle_history import HistoricalSession, after_idle
 
 from yoke import handoffs, memory_extract
-from yoke.core import Session
 from yoke.memory_flow import auto_capture_verified, record_feedback
 from yoke.memory_guard import digest
 from yoke.project import Project
@@ -28,7 +28,7 @@ def factory(tmp_path, monkeypatch):
         cfg = dict(workspace=root, zone=ZoneInfo("UTC"), provider=provider, model="low", **options)
         cfg["_project"] = Project(cfg)
         model = AsyncMock(return_value=response("助手声称测试已完成。下次发送消息。"))
-        return Session(cfg, model, [], None, Mock(), AsyncMock())
+        return HistoricalSession(cfg, model, [], None, Mock(), AsyncMock())
 
     return create
 
@@ -185,6 +185,10 @@ async def test_explicit_correction_blocks_stale_job_before_replacement(factory, 
     event.set()
     await s.project.learning.worker
     assert "Helm" not in s.project.change(["list"])
+    assert "Ansible" not in s.project.change(["list"])
+    fresh = factory()
+    fresh.project.learning.start(fresh)
+    await fresh.project.learning.worker
     assert "Ansible" in s.project.change(["list"])
 
 
@@ -234,7 +238,8 @@ async def test_automatic_verified_repair(factory):
     s.proposal = SimpleNamespace(
         verified_sources=files, published=True, verified_test="test.py", after={"app.py": None}
     )
-    assert "#A" in auto_capture_verified(s)
+    assert "暂存" in auto_capture_verified(s)
+    after_idle(s)
     assert "隔离副本通过" in await sent(factory(), "app.py")
     s.cfg["workspace"].joinpath("app.py").write_text("second")
     assert "隔离副本通过" not in await sent(factory(), "app.py")

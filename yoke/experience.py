@@ -10,7 +10,7 @@ import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import memory_clock, memory_index, memory_queue, memory_sources
+from . import memory_clock, memory_index, memory_queue, memory_sessions, memory_sources
 from .memory_guard import Guard, branch_key, digest, file_source
 from .memory_preferences import shared_facet
 from .memory_rank import limit
@@ -449,6 +449,7 @@ class Experience:
     def forget(self, db, row):
         if row["version"]:
             memory_queue.advance(db, self.route, row["branch"], row["facet"], time.time_ns())
+            memory_sessions.forget(db, self.route, row["branch"], row["facet"])
             memory_index.remove(db, row)
         memory_sources.forget(db, row["id"])
         db.execute("DELETE FROM experience WHERE id=?", (row["id"],))

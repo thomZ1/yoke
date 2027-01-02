@@ -70,7 +70,8 @@ def memory_session(tmp_path, monkeypatch):
     from unittest.mock import AsyncMock, Mock
     from zoneinfo import ZoneInfo
 
-    from yoke.core import Session
+    from idle_history import HistoricalSession
+
     from yoke.project import Project
 
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -82,6 +83,6 @@ def memory_session(tmp_path, monkeypatch):
         cfg["_project"] = Project(cfg)
         if response is None:
             response = [dict(type="message", content=[dict(type="output_text", text="ok")])]
-        return Session(cfg, AsyncMock(return_value=response), [], None, Mock(), AsyncMock())
+        return HistoricalSession(cfg, AsyncMock(return_value=response), [], None, Mock(), AsyncMock())
 
     return create

@@ -97,6 +97,11 @@ def begin_memory(session, text, submission=None):
         except handoffs.Unavailable as error:
             session.experience_block = session.experience_anchor = None
             raise Stop(3, str(error)) from error
+    if session._capture:
+        try:
+            project.learning.touch(session, session._capture)
+        except (ValueError, OSError, sqlite3.Error):
+            session.emit("memory.learning", status="unavailable")
     if not project.recall_enabled:
         return
     scope = _scope(session, project)
@@ -313,15 +318,8 @@ def auto_capture_verified(session):
                 ):
                     raise ValueError
                 fact = f"{'、'.join(proposal.after)} 在隔离副本通过 {proposal.verified_test}，仅适用于已验证版本"
-                ident = project.learning.exp.learn(
-                    "repair:" + proposal.verified_test,
-                    fact,
-                    source="已验证修复",
-                    branch=branch,
-                    version=time.time_ns(),
-                    verified=sources,
-                )
-                return f"已自动记住修复经验 #A{ident}" if ident else "未新增修复经验"
+                project.learning.record_repair(session, branch, proposal.verified_test, fact, sources)
+                return "修复验证结果已暂存，等待后续会话提炼"
         except (ValueError, OSError, sqlite3.Error):
             return "修复经验未保存，请核对来源"
     if _eligible(session):

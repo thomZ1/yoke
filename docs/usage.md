@@ -251,7 +251,7 @@ YOKE_SEARCH_TEST=1 python -m pytest -q tests/test_live.py -k search
 
 ### 项目记忆的检查与来源
 
-在项目目录启动 `yoke` 后，可用 `/memory learn on` 一次开启自动学习。用 `/memory show #A1` 查来源和截止时间，`/memory preview A1 G1` 预览批量遗忘。预览会按库列出命令。项目自动经验和待办可用 `/memory forget A1 T1` 一起删除，个人偏好和手工经验分别操作。说「继续」有多项待办时，先从本地标题选一项，再说「继续 T2」。若任务或已送达的关联约定在审批时失效，当前动作停止。重新说「继续 T2」并核对新命令。临时改口只影响本轮。说「已完成」时若有多项待办，用 `/memory tasks` 核对后输入 `/memory done T1`。普通提问也会复核已送达且匹配的项目测试命令。明确重申原约定可续期，移除来源会重算期限。详见[提交、审批和续期](automatic-memory.md#提交审批和续期)、[六项改动怎么用](automatic-memory.md#六项改动怎么用)和[按编号查阅和撤销](automatic-memory.md#按编号查阅和撤销)。
+在项目目录启动 `yoke` 后，可用 `/memory learn on` 一次开启自动学习。普通输入仅在本地暂存。同一分支和服务下，另一个主会话启动时才检查空闲满 6 小时的历史会话。立即续做用命名会话或 `/fork`。用 `/memory show #A1` 查来源和截止时间，`/memory preview A1 G1` 预览批量遗忘。预览会按库列出命令。项目自动经验和待办可用 `/memory forget A1 T1` 一起删除，个人偏好和手工经验分别操作。说「继续」有多项待办时，先从本地标题选一项，再说「继续 T2」。若任务或已送达的关联约定在审批时失效，当前动作停止。重新说「继续 T2」并核对新命令。临时改口只影响本轮。说「已完成」时若有多项待办，用 `/memory tasks` 核对后输入 `/memory done T1`。普通提问也会复核已送达且匹配的项目测试命令。明确重申原约定可续期，移除来源会重算期限。详见[提交、审批和续期](automatic-memory.md#提交审批和续期)、[六项改动怎么用](automatic-memory.md#六项改动怎么用)和[按编号查阅和撤销](automatic-memory.md#按编号查阅和撤销)。
 
 - `/memory add 内容` 写入常驻笔记。开启召回时，每轮请求都会携带笔记。`/memory clear` 只清空笔记。
 - `/memory propose 评审记录 团队偏好简短摘要` 提交项目经验。候选立即存入本地 SQLite，`/memory confirm 1 30` 确认后按相关性召回，有效期 30 天。删除用 `/memory forget 1`。
