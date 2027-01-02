@@ -8,7 +8,8 @@ from prompt_toolkit.filters import Condition
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.keys import Keys
 
-ROUTE_COMMANDS = ("/provider", "/model", "/models", "/new", "/clear")
+MODEL_COMMANDS = ("/provider", "/model", "/models")
+ROUTE_COMMANDS = (*MODEL_COMMANDS, "/new", "/clear")
 
 
 def build_keybindings(ui):
@@ -46,6 +47,8 @@ def build_keybindings(ui):
         if ui.changing:
             if ui.changing in ("/new", "/clear") and text and not text.startswith("/"):
                 ui.hold_question()
+            elif ui.changing in MODEL_COMMANDS and text:
+                ui.hold_switch_draft()
             return
         if text in ("/computer stop", "/computer takeover") and ui.task:
             if text.endswith("takeover") and ui.session:
@@ -70,7 +73,10 @@ def build_keybindings(ui):
         if text:
             if text.split()[0] in ROUTE_COMMANDS:
                 ui.changing = text.split()[0]
+                if ui.changing in MODEL_COMMANDS and ui.draft is not None and " " in text:
+                    ui.hold_switch_draft()
             ui.queue.put_nowait(item)
+        ui.next_switch_draft()
 
     @keys.add("tab")
     @keys.add("s-tab")
@@ -140,6 +146,7 @@ def build_keybindings(ui):
             ui.close_guide()
         elif ui.text:
             buffer.reset()
+            ui.next_switch_draft()
         elif event.key_sequence[-1].key == "c-c":
             ui.exit()
 
@@ -165,4 +172,4 @@ def build_keybindings(ui):
     return keys
 
 
-__all__ = ["build_keybindings", "ROUTE_COMMANDS"]
+__all__ = ["build_keybindings", "MODEL_COMMANDS", "ROUTE_COMMANDS"]

@@ -84,22 +84,22 @@ class Policy:
         return {name: name not in self.disabled_mcp for name in sorted(names)}
 
     def toggle_plugin(self, name):
+        if name not in self.plugins():
+            raise ValueError("Unknown plugin")
         if store := getattr(self.session, "results", None):
             store.records.clear()
         if self.desktop and name == "computer":
             self.desktop.reset()
-        if name not in self.plugins():
-            raise ValueError("Unknown plugin")
         self.disabled_plugins.symmetric_difference_update({name})
         return name not in self.disabled_plugins
 
     def toggle_server(self, name):
+        if name not in self.servers():
+            raise ValueError("Unknown MCP server")
         if store := getattr(self.session, "results", None):
             store.records.clear()
         if self.desktop and name == "computer-use":
             self.desktop.reset()
-        if name not in self.servers():
-            raise ValueError("Unknown MCP server")
         self.disabled_mcp.symmetric_difference_update({name})
         return name not in self.disabled_mcp
 
@@ -110,6 +110,33 @@ class Policy:
         self.task_grants.clear()
         if self.desktop:
             self.desktop.reset()
+
+    async def change(self, setting, value):
+        """Only effective changes and explicit revocation invalidate running jobs."""
+        enabled = None
+        if setting == "mode":
+            if self.mode == value.lower():
+                return
+            self.set_mode(value.lower())
+        elif setting == "permissions":
+            if value == self.sandbox:
+                return
+            if value != "revoke":
+                self.set_sandbox(value)
+        elif setting == "plugins":
+            enabled = self.toggle_plugin(value)
+            if value != "shell" or enabled:
+                return enabled
+        elif setting == "mcp":
+            return self.toggle_server(value)
+        else:
+            raise ValueError("Unknown permission setting")
+
+        from .runner import stop_all
+
+        self.revoke()
+        await stop_all(self.session.tools)
+        return enabled
 
     def end_turn(self):
         self.task_grants.clear()

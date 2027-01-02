@@ -532,5 +532,36 @@ def test_fast_slash_after_guide_dismissal_stays_local(terminal):
     assert "Ctrl+J 换行" in view and not rows(terminal.posts)
 
 
+@pytest.mark.parametrize(
+    "command,ready", [("/provider other", "second-model"), ("/model nonexistent", "Unknown provider")]
+)
+def test_switch_buffers_separate_inputs_for_confirmation(terminal, command, ready):
+    t = terminal
+    t.send(command + "\r/effort high\r青色批次\r")
+    t.see(ready, 12)
+    screen = t.see("已保留 2 条草稿")
+    assert not rows(t.posts)
+    assert "/effort high青色批次" not in screen
+    assert "/effort high" in screen
+    t.send("\r")
+    t.see("思考强度 · high")
+    t.see("青色批次")
+    assert not rows(t.posts)
+    t.send("\r")
+    t.see("ACK-青色批次")
+    assert len(rows(t.posts)) == 1
+
+
+def test_cancel_switch_menu_restores_the_original_draft(terminal):
+    t = terminal
+    t.send("旧草稿\x10model\r")
+    t.see("切换后新建对话")
+    t.send(ESC)
+    t.see("旧草稿")
+    assert not rows(t.posts)
+    t.send("\r")
+    t.see("ACK-旧草稿")
+
+
 if __name__ == "__main__":
     simulate()

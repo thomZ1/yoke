@@ -41,15 +41,15 @@
 | 编号与目标 | 用户入口与边界 | 模块与证据 | 验收时独立核对 |
 |---|---|---|---|
 | CI-01 自动回归 | push、PR、手动触发，main 强制 Yoke regression | [节点报告与保留期](testing.md#github-主分支检查) | 核对提交、节点增删、未选、跳过和失败状态 |
-| UI-01 工作台 | `/help`、`/status`、进度、审批、中断、滚动 | terminal、terminal_keys、terminal_events、view、commands、panels · [原生复核向导](testing.md#terminalapp-手工复核) · [只读面板](history/26-tui.md) · [xterm.js 视觉实测](history/27-p0.md) · [历史测试](history/terminal-qa.md) | 中文草稿切模式，缩窄窗口，看遮挡、残留色块、Esc 后恢复 [7569d4e 复验](history/38-memory-acceptance.md) · 审批框优先处理按键。左右选项、回车确认、PgUp/PgDn 翻页。 [d16876e 复验](history/39-memory-acceptance.md) · 空输入框按 Esc 后立刻输入斜杠命令仍在本地执行。 [合入前复验](history/40-tui-merge-acceptance.md) · Esc 快输本地命令、审批中打字复位拒绝。 |
+| UI-01 工作台 | `/help`、`/status`、进度、审批、中断、滚动 | terminal、terminal_keys、terminal_events、view、commands、panels · [原生复核向导](testing.md#terminalapp-手工复核) · [只读面板](history/26-tui.md) · [xterm.js 视觉实测](history/27-p0.md) · [历史测试](history/terminal-qa.md) | 中文草稿切模式，缩窄窗口，看遮挡、残留色块、Esc 后恢复。切换中连续输入见[分条确认](#权限切换与隔离修复)。 [7569d4e 复验](history/38-memory-acceptance.md) · 审批框优先处理按键。左右选项、回车确认、PgUp/PgDn 翻页。 [d16876e 复验](history/39-memory-acceptance.md) · 空输入框按 Esc 后立刻输入斜杠命令仍在本地执行。 [合入前复验](history/40-tui-merge-acceptance.md) · Esc 快输本地命令、审批中打字复位拒绝。 |
 | UI-02 设置 | `/settings` 管详情、自动压缩、权限及路由；save 按工作区与配置保存 | workbench · [测试](history/provider-qa.md) | 重开原目录恢复，另一目录不继承；显式 CLI 参数优先 [合入前复验](history/40-tui-merge-acceptance.md) · 合入候选保存 strict，重启恢复，另一目录不继承。 |
 | MOD-01 模型连接 | `/provider`、`/provider help`，支持 Responses、Chat Completions、独立本地端点、ChatGPT 和可选 Codex CLI | runtime、providers、auth、codex · [局部](providers.md) | 用随机文件验证真实工具回填，断连时不偷偷切换计费方 |
-| MOD-02 选择模型 | `/provider models`、`/model`、`/model 服务商 模型`、`/provider check`。换路由新建对话 | provider_admin、commands · [实测](history/13-provider-workbench.md) | 列表可选不等于可推理。换后发任务，核对旧历史没转发；无效配置保留原会话 |
+| MOD-02 选择模型 | `/provider models`、`/model`、`/model 服务商 模型`、`/provider check`。换路由新建对话 | provider_admin、commands · [实测](history/13-provider-workbench.md) · [三项修复复验](#权限切换与隔离修复) | 列表可选不等于可推理。换后发任务，核对旧历史没转发。无效配置保留原会话。新会话接管后旧连接清理失败时显示警告，继续使用新会话。切换期间输入的多条内容按回车分开保留，需逐条确认。 |
 | MOD-03 思考强度 | `/effort low`、`/effort default` 或 `--effort`，范围由服务商配置决定 | effort、providers · [同进程 low → high](history/25-rsi.md) · [历史实测](history/13-provider-workbench.md) | 调整后追问上一轮；测试端核对请求字段，default 省略。无法推断模型内部耗算 |
 | CORE-01 执行循环 | 自然语言任务，自动提供时间、工具目录，调用与结果按 ID 回填；`clock_now`、`--timezone` | core、instructions、tools · [局部](history/04-blueprint-stories.md) | 读取随机文件再结合本地日期作答，核对时区、结果和调用顺序 |
 | CTX-01 压缩 | `/context`、`/compact`、`/settings auto`；默认估算 75% 尝试压缩，目标 40% | context · [测试](context.md) | 将早期约束与近期工具结果分开设题，确认真的发生压缩后再追问 [合入前复验](history/40-tui-merge-acceptance.md) · 压缩后仍答对随机码及早期约束。 |
 | CTX-02 续聊 | `yoke chat --session NAME` 同目录同路由恢复，存档为本机明文。临时对话可用 `/new` | sessions、workbench · [测试](context.md) | 退出重启读回旧标记，历史写操作不得重放；命名会话限制切换 [7569d4e 复验](history/38-memory-acceptance.md) · /new 与 /clear 切换期间暂存一条已提交的普通追问。取消、失败或范围变化时保留草稿，跨服务不自动提交。 [d16876e 复验](history/39-memory-acceptance.md) · 暂存追问沿用按下回车时的采集依据，首问可读取等待时完成的新约定。 [合入前复验](history/40-tui-merge-acceptance.md) · 提炼中取消留稿，切换成功只发一次。 [按会话提炼](history/42-delayed-acceptance.md) · 恢复原命名会话重新计时，直接读回历史。 [主干复验](history/43-premerge-memory.md) · 提前重开与到期后重开分别检查请求。 |
-| POL-01 模式与沙箱 | `/mode` 与 `/permissions` 叠加，`/plugins` 切内置组，`/tools` 看结果 | policy、tools · [测试](terminal-policy.md) | 切 Plan、read-only、strict 后分别发写请求，外部确认零写入 [1f837f9](history/37-memory-acceptance.md) · 审批中更换测试约定后按 Y，阻止旧动作，重选后另批。[7569d4e 复验](history/38-memory-acceptance.md) · 全屏切换为方向键选项，普通输入不能授权。 [d16876e 复验](history/39-memory-acceptance.md) · 批准后核对动作依据，失效不执行、不追加可复用授权。 [合入前复验](history/40-tui-merge-acceptance.md) · 干净候选 strict 仅 3 工具，实际读对编号且未写入。 |
+| POL-01 模式与沙箱 | `/mode` 与 `/permissions` 叠加，`/plugins` 切内置组，`/tools` 看结果 | policy、tools · [测试](terminal-policy.md) · [三项修复复验](#权限切换与隔离修复) | 切 Plan、read-only、strict 后分别发写请求，外部确认零写入。输错或重选同一值保留作业和授权。无效插件或 MCP 名称不清空结果引用。 [1f837f9](history/37-memory-acceptance.md) · 审批中更换测试约定后按 Y，阻止旧动作，重选后另批。[7569d4e 复验](history/38-memory-acceptance.md) · 全屏切换为方向键选项，普通输入不能授权。 [d16876e 复验](history/39-memory-acceptance.md) · 批准后核对动作依据，失效不执行、不追加可复用授权。 [合入前复验](history/40-tui-merge-acceptance.md) · 干净候选 strict 仅 3 工具，实际读对编号且未写入。 |
 | FILE-01 文件 | `read_file` 读工作区普通文件；`write_file` 只在已有 out/ 新建，禁止覆盖 | local · [局部](history/06-default.md) | 拒绝、批准、同名重试，确认内容与时间戳；链接与私有凭据不能读 |
 | SH-01 开发与测试 | macOS Seatbelt `shell`，默认前台 120 秒；Git 查询、项目解释器、逐次、任务与会话批准 | shell、sandbox、git_read · [性能基线](history/29-guardrails.md) · [局部](history/12-project-stories.md) | 临时项目先红后绿，查 git diff、退出码、越界拒绝和 .git/.venv 保护 [d16876e 复验](history/39-memory-acceptance.md) · 按约定测试收到批准后、工具启动前复核命令依据。用回显命令文本与实际运行做对照。 [合入前复验](history/40-tui-merge-acceptance.md) · 改口或撤销阻止旧命令，同文重申后仅执行一次。显示耗时含审批。 |
 | SH-02 后台进程 | `process_start`、`process_poll`、`process_write`、`process_stop` | runner、process、loopback · [进程回收与强杀](history/19-jobs.md) | 轮询增量、输入、终止，切权限或退出后查进程是否回收 |
@@ -69,7 +69,7 @@
 | ID | 使用入口 | 模块 | 验收时独立核对 |
 |---|---|---|---|
 | FILE-02 原生编辑 | `edit_file`、`apply_patch`、`file_diff`、`rollback_file` | edit | 真实修复，审阅补丁，外部复测，再逐字节还原。仅覆盖本会话原生修改  [eea8045 · 补丁修复、拒绝和回滚已实测](history/14-live.md) |
-| CTX-03 项目指令与记忆 | AGENTS.md、AGENTS.override.md、`/memory`、`/memory add 内容`、`/memory clear`、`/memory stats`、`/memory propose`、`/memory confirm`、`/memory capture`、list、search、forget、recall、`/memory audit`，文件来源复核，关闭召回覆盖笔记和经验 | [记忆保护](usage.md#项目记忆的检查与来源) · project、experience · [跨对话实测](history/25-rsi.md) | 嵌套规则、重启和压缩后追问，跨目录不串记忆  [eea8045 · 父子指令与记忆已实测](history/14-live.md) [按会话提炼](history/42-delayed-acceptance.md) · 手工笔记立即生效，普通声明等待后续启动处理。 |
+| CTX-03 项目指令与记忆 | AGENTS.md、AGENTS.override.md、`/memory`、`/memory add 内容`、`/memory clear`、`/memory stats`、`/memory propose`、`/memory confirm`、`/memory capture`、list、search、forget、recall、`/memory audit`，文件来源复核，关闭召回覆盖笔记和经验 | [记忆保护](usage.md#项目记忆的检查与来源) · project、experience · [跨对话实测](history/25-rsi.md) · [三项修复复验](#权限切换与隔离修复) | 嵌套规则、重启和压缩后追问，跨目录不串记忆  [eea8045 · 父子指令与记忆已实测](history/14-live.md)。只有首次失败、改动后复测通过并应用的提案可捕获修复经验。重试无改动或撤销后不可捕获。 [按会话提炼](history/42-delayed-acceptance.md) · 手工笔记立即生效，普通声明等待后续启动处理。 |
 | CTX-04 分支 | `/fork 名称`，再用 chat --session 恢复 | context、workflow_commands | 原会话保持不变，同名冲突不覆盖  [eea8045 · 压缩后分支和重启已实测](history/14-live.md) [按会话提炼](history/42-delayed-acceptance.md) · 分支沿用历史，新增证据按会话分开。 [主干复验](history/43-premerge-memory.md) · 恢复原会话后按原历史追问。 |
 | AGT-01 并行只读任务 | 用户明确要求委派时用 `parallel_agents`，支持 explorer、reviewer、tester | agents、roles · [角色与失败汇总](history/25-rsi.md) | 两份随机文件分别取证，核对执行重叠、单支失败和取消；禁止递归和写入  [eea8045 · 两个只读任务重叠已实测](history/14-live.md) |
 | EXT-01 生命周期 | 用户配置 plugins 表，`/hooks` 切换 | hooks | 检查启动、工具前后、错误、结束；拒绝和超时不落盘  [eea8045 · 前置拒绝与生命周期已实测](history/14-live.md) |
@@ -78,8 +78,8 @@
 | MAC-05 动态授权 | `desktop_find`、`desktop_request`、`desktop_launch`、`/computer mode`、`/computer permissions`、`/computer apps`、`/computer stop` | desktop_policy、desktop_apps、desktop_access · [验收](history/18-desktop-grants.md) | 默认 task，观察 90 秒过期，按应用联合审批，动态写入需复核。解锁后两轮真实联合审批与精确写入通过，拒绝后零驱动调用。 |
 | MAC-06 操作与接管 | Ctrl+G、`/computer takeover`、`/computer resume`、纯截图、滚动、拖拽、菜单、剪贴板 | desktop_mcp、policy · [实测](history/19-qa.md)和[手势](history/19-gestures.md) | 授权后十轮跨应用读写、拒绝后无动作。滚动和拖选复试通过，菜单、剪贴板、多显示器待真机。 |
 | CTX-05 长任务 | `/task`、`task_step`、verify、model | tasks、sessions、retry · [实测](history/20-qa.md) | 强杀后验证落盘再解锁，30 分钟周期任务四次主动压缩后 11 个编号匹配。[efd1af4 复验](history/35-memory-acceptance.md) · /task 的进度独立保存。仅原分支的有效待办跟进新进度。已撤下或旧快照缺少归属时不会补写。 [b1158a9](history/36-memory-acceptance.md) · 续做前核对命名快照。不可展示的下一步暂停原待办。进度不符、未决或旧库缺核验信息时回原会话核对。 [按会话提炼](history/42-delayed-acceptance.md) · 显式命名任务仍立即同步进度。 |
-| SH-04 后台作业 | `/jobs`、`process_serve`、`process_list`、`process_logs`、`process_wait` | runner、process、loopback · [实测](history/21-qa.md) | WSGI 仅回环，浏览器读随机码，stop 后查端口。 |
-| AGT-02 隔离开发 | `/worktree` start、check、diff、apply、undo、discard | [验证与单次修复](history/25-rsi.md)、worktrees · [实测](history/22-qa.md) | 双代理分权，人工摘要批准，冲突不覆盖。 |
+| SH-04 后台作业 | `/jobs`、`process_serve`、`process_list`、`process_logs`、`process_wait` | runner、process、loopback · [实测](history/21-qa.md) · [三项修复复验](#权限切换与隔离修复) | WSGI 仅回环，浏览器读随机码，stop 后查端口。实际变更模式或沙箱、禁用 Shell 和显式撤权会回收作业。输入错误或重复当前设置不会中断作业。 |
+| AGT-02 隔离开发 | `/worktree` start、check、diff、apply、undo、discard | [验证与单次修复](history/25-rsi.md)、worktrees · [实测](history/22-qa.md) · [三项修复复验](#权限切换与隔离修复) | 双代理分权，人工摘要批准，冲突不覆盖。区分首轮通过、无改动重试通过和修复后通过。只有最后一种生成已验证的修复提案。 |
 
 ### GPT 上下文开发版
 
@@ -94,7 +94,7 @@
 | CX3 · 提示分块 | `/context` 查看身份、权限、技能目录、项目约定和召回分量。技能默认保留名称，按预算附说明，缺省说明可按意图补充。项目登记查询与公共版本搜索分开提示。预览重读规则、保留召回状态 | 面板和真实缓存计数已见。规则热更新、跨日与前缀稳定有自动化证据 |
 | CX4 · 工具发现 | `/tools` 保留本地目录。压缩后按实际发送的目录记录工具数。默认 auto，按体积或数量启用 `search_tools` 或 GPT 客户端搜索，支持中英文预选与精确检索 | 32 工具真实 MCP 和订阅通过，撤权及目录变更已回归。本轮可视验证 27 项 MCP 搜索和回填，盲测存在无关预选 |
 | CX5 · 连续召回 | 继续、下一步、`/memory recall off`。成功请求才登记召回。任务、分支、来源和有效期复核 | 实机连续命中同一 ID。[e900901 发送复验](history/34-memory-acceptance.md) · 登录等待、503 重试和回包后失效均用模拟传输核对。普通对话上一轮关联仅在当前会话实例内有效。跨会话待办另见 MEM-01。[efd1af4](history/35-memory-acceptance.md) · 审批后、同批下一项开始前复核所依赖的待办。已开始的动作不会撤回。 [b1158a9](history/36-memory-acceptance.md) · 已选目标按编号与版本续做，撤下或换版须重选。未指定且多项时不发请求。 [1f837f9](history/37-memory-acceptance.md) · 只有待办当前步骤实际依赖并已送达的约定才做动作前复核。同句无关约定可参与排序。 [d16876e 复验](history/39-memory-acceptance.md) · 普通提问也会在工具启动前复核已送达且匹配命令的测试约定。 [合入前复验](history/40-tui-merge-acceptance.md) · 两终端实测普通任务和继续 T1 的失效拦截。 [按会话提炼](history/42-delayed-acceptance.md) · 提炼前后用相同问题核对实际注入。 [主干复验](history/43-premerge-memory.md) · 压缩后核对随机码，新会话检查请求里没有旧码。 |
-| CX6 · 大结果和压缩 | `read_result` 按范围读取、`/compact` 同模型摘要，或配置 GPT 原生压缩。关自动后保留已返回标记，过期引用标失效 | 真实回读、摘要、原生续问通过。后台并发和失效回读仅自动化 |
+| CX6 · 大结果和压缩 | `read_result` 按范围读取、`/compact` 同模型摘要，或配置 GPT 原生压缩。关自动后保留已返回标记，过期引用标失效，输错插件或服务名不作废当前结果 | 真实回读、摘要、原生续问通过。后台并发和失效回读仅自动化 |
 | CX7 · 经验沉淀 | `/memory auto on`、`/memory confirm`、`/memory feedback`、`/memory audit`。仅评价本轮成功送达的经验。明确偏好和已验证、已应用的修复可生成候选 | 实机偏好确认、召回、纠错通过。修复提炼仅自动化，默认关闭 |
 | MEM-01 · 自动续做 | `/memory learn on`、`/memory tasks`、继续。自然语言待办延迟提炼，显式命名任务即时同步，限定工作区、分支及服务地址 | [7938da6 复验](history/32-memory-acceptance.md) · 重启续做与空泛待办负例。多项只列标题，允许“继续 T2”。[e900901](history/34-memory-acceptance.md) · 关闭召回点名时本地提示，跨服务地址无法续做。[efd1af4](history/35-memory-acceptance.md) · 多项时说“已完成”在本地提示点名。唯一目标按输入时的编号与版本复核。命名任务见 CTX-05。 [六项复验](history/36-memory-acceptance.md) · 唯一项自动选定，多项先在本地列出标题。显式命令和区分大小写的参数参与去重。重复 learn on 不打断在途采集。 [1f837f9](history/37-memory-acceptance.md) · 遗忘命名和普通待办后，已在途的同名旧声明不重新建项。命令参数保留大小写。 [d16876e 复验](history/39-memory-acceptance.md) · 暂存“已完成”不另选后来新增或替换的目标。 [合入前复验](history/40-tui-merge-acceptance.md) · 多项继续只列标题。测试执行成功后用 /memory done T1 明确结束。 [按会话提炼](history/42-delayed-acceptance.md) · 普通待办延后，同会话取消不再发布。 [主干复验](history/43-premerge-memory.md) · 条件式回复不建待办，询问工时仍可续做。 |
 | MEM-02 · 自动提炼 | 普通轮次只暂存。其他主会话启动时检查空闲 6 小时至 10 天的历史，每次最多两个会话。`/memory share on` 另开个人偏好 | [7938da6 复验](history/32-memory-acceptance.md) · 真实无工具调用，翻译例句回归。开启可能增加模型用量。[68d8ed0 后台进度复验](history/33-memory-acceptance.md#进度提示增量复验) · [e900901](history/34-memory-acceptance.md) 按输入时刻比较新旧，失效文件只淘汰依赖它的证据，临时切走分支释放租约。[efd1af4](history/35-memory-acceptance.md) · 同一范围和主题先处理改口或歧义，再分流到本地与后台。跨项目偏好要求从输入到写入持续开启共享。 [b1158a9](history/36-memory-acceptance.md) · 个人库只接受范围明确的语言、格式和详略，旧库不合格项隔离后仍可遗忘。先停用明确改口的旧约定，再按每批最多六句提炼，可能有多批。 [1f837f9](history/37-memory-acceptance.md) · 未确认项目候选不阻止明确全局偏好更新。项目例外确认后优先。[7569d4e 复验](history/38-memory-acceptance.md) · /new 等待原会话正在进行的提炼。成功后首问可收到新值，失败不会补写。 [d16876e 复验](history/39-memory-acceptance.md) · 先提交项目库。项目失败不写个人库，个人库失败明确提示，保留项目与待办。 [合入前复验](history/40-tui-merge-acceptance.md) · 可视实测项目失败不尝试共享、个人库失败保留项目和待办。 [按会话提炼](history/42-delayed-acceptance.md) · 空闲计时、启动限额、跨轮改口和旧队列迁移。 [主干复验](history/43-premerge-memory.md) · 三轮声明各一次前台请求，合格后再合并提炼一次。 |
@@ -117,6 +117,20 @@
 | 空闲 Esc 后快速输入斜杠命令，P1 已修 | [d16876e 复验](history/39-memory-acceptance.md) · 旧版 /memory share on 可能作为普通提问发给模型。终版按 Esc 后七组延时均保留本地命令，无模型请求 | 同测空输入、非空组合键、菜单返回和审批拒绝。未验原生 Terminal 的键盘时序。 |
 
 ## 验收记录
+
+### 权限切换与隔离修复
+
+2027-01-02 · 本地主干基线 `02ae971`，首版 `4ae8bba`，复验代码 `bfacfd0`。独立验收在临时 HOME 和测试项目内操作可视 PTY，对照模型请求、实际进程、Git 差异及测试结果。
+
+| 范围 | 复现与修复 | 独立核对 |
+|---|---|---|
+| POL-01、SH-04、CX6 | 旧版重复选择 Build 会误停后台作业。首版输错插件或 MCP 名称仍会清掉长结果引用 | 真实心跳进程在无效命令与同值设置后仍存活，改为 `strict` 后终止。修订版输错后能读回同一随机码，切换为 Plan 再切回时旧引用失效 |
+| UI-01、MOD-02、MOD-03 | 切换中连续输入强度和任务曾拼为一行。切换失败沿用原会话，新会话接管后旧连接清理失败只提示警告 | 两次回车分别确认设置和任务。只在第二次发送，切换成功后新请求不带旧历史。菜单切换保留草稿光标，逐条放弃没有发送。服务切换的请求字段用回环核对，旧连接清理异常由故障注入覆盖 |
+| AGT-02、CTX-03 | 旧版把无改动重试通过误报为原本通过。现在提示排查测试稳定性，无提案也不能捕获经验 | 真实模型在临时 Git 项目完成拒绝、批准、隔离修复、复测和审查。应用前原项目仍红，应用后绿，撤销后恢复原文件并阻止再次捕获。无改动重试使用受控回复与真实沙箱测试 |
+
+[进程](../tests/test_processes.py)、[结果回读](../tests/test_prompt_results.py)、[切换](../tests/test_structure.py)、[终端](../tests/test_terminal_acceptance.py)和[工作树](../tests/test_worktrees.py)共新增 17 项，连续三轮通过。最终本地回归 1,140 项和 42 项子测试通过，无删除或改选。浏览器联调和 PyPI 安装两项跳过，7 项远程用例未选。未验证原生 Terminal 的输入法和配色。
+
+### 历次验收记录
 
 - 2027-01-02 · [延迟记忆合入前独立 TUI 验收](history/43-premerge-memory.md)。主干基线 `8f5e459`，首版 `fe808bc`，终版 `971be31`。UI-01、FILE-01、MOD-02、03、CTX-01～05、MEM-01～06、CX5。可视 PTY 和真实订阅核对未到期、到期后的同题回答和来源隔离。首版把“说确认时”记成待办，第一次修复误拦“问客户预计工时”。最终版本分别复测新输入与原有暂存。受控时钟推进，未测原生 Terminal。窄屏下待办编号仍可能分行。
 
@@ -143,6 +157,8 @@
 - 2026-12-29 · [GPT 上下文第二轮](history/30-context-validation.md) · `aad3c85`、`eed9929`，CX1–CX7。覆盖备用预算、反馈范围、压缩、回读和用量。18 项独立离线验收和真实终端压缩续答通过。登记查询曾误触网页搜索，限定提示范围后原配置复测通过。
 
 - 2026-12-29 · [GPT 上下文初版](history/29-gpt-context.md) · CX1–CX7。订阅实操、合成 MCP、三路协议和全量回归分列。新探针曾暴露撤权回读、共享压缩配置、工具定义、Skill 误判、预览过时五项问题，均已复测。未合入主干。
+
+2026-12-21 · `807154c` 加本地改动 · 权限、隔离修复和模型切换实测。OpenAI 订阅 Astra high，xterm.js 真实 PTY 验收通过。Terminal.app 原生可视验收受阻，当时模型切换期间快速输入可能合并，后续见[分条确认复验](#权限切换与隔离修复)。
 
 每轮先执行 `python3 .agents/skills/yoke-acceptance/scripts/check_map.py`，再对照真实 TUI 和变更。将遗漏纳入上表。若能力下线，标记移除版本并保留历史证据。运行时 MCP 目录、配置语义、可用性和用户体验需人工核验。
 

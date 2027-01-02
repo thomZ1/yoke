@@ -153,3 +153,17 @@ async def test_no_preview_without_read_access(tmp_path):
     assert "read_result" not in s.visible_table()
     assert s.results.preview(tool, data) == data
     assert not s.results.records
+
+
+@pytest.mark.parametrize("setting", ["plugins", "mcp"])
+async def test_bad_toggle_preserves_readback_until_a_real_change(tmp_path, setting):
+    s = create(tmp_path, result_readback=True)
+    ui = SimpleNamespace(session=s, note=Mock())
+    ref = s.results.preview(s.external[0], dict(text="x" * 6000 + "END"))
+    key = ref["result_id"]
+    with pytest.raises(ValueError):
+        await execute(ui, f"/{setting} unknown")
+    assert (await s.results.read(key, 6000, 3))["text"] == "END"
+    await execute(ui, "/mcp lab")
+    with pytest.raises(ToolError, match="expired"):
+        await s.results.read(key, 6000, 3)

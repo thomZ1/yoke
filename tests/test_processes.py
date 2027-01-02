@@ -4,10 +4,13 @@ import asyncio
 import os
 from contextlib import AsyncExitStack
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
-from yoke import runner, sandbox
+from yoke import commands, runner, sandbox
+from yoke.policy import Policy
 from yoke.tools import ToolError
 
 
@@ -50,6 +53,43 @@ async def test_background_io(tmp_path, backend):
         assert result["status"] == "exited" and result["exit_code"] == 9
         assert result["stdout"] == "hello\n" and result["stderr"] == "problem\n"
         with pytest.raises(ToolError):
+            await poll(pid)
+
+
+@pytest.mark.parametrize(
+    "change", ["/mode plan", "/permissions strict", "/permissions revoke", "/plugins shell"]
+)
+async def test_policy_commands_only_revoke_on_change(tmp_path, backend, change):
+    async with AsyncExitStack() as stack:
+        tools = runner.process_tools(tmp_path, stack)
+        session = SimpleNamespace(cfg={}, tools=tools, external=[])
+        policy = session.policy = Policy(session)
+        ui = SimpleNamespace(session=session, note=Mock())
+        policy.desktop = Mock()
+        policy.grants.add("session")
+        policy.task_grants.add("task")
+        start, poll, _, _ = handles(tools)
+        pid = (await start("read line"))["process_id"]
+        for invalid in (
+            "/mode typo",
+            "/permissions bad",
+            "/mode plan extra",
+            "/plugins shell extra",
+            "/permissions revoke extra",
+            "/plugins computer",
+            "/mcp computer-use",
+        ):
+            with pytest.raises(ValueError):
+                await commands.execute(ui, invalid)
+        for same in ("/mode Build", "/permissions workspace"):
+            await commands.execute(ui, same)
+        assert (await poll(pid))["status"] == "running"
+        assert policy.grants == {"session"} and policy.task_grants == {"task"}
+        policy.desktop.reset.assert_not_called()
+        await commands.execute(ui, change)
+        assert not policy.grants and not policy.task_grants
+        policy.desktop.reset.assert_called_once()
+        with pytest.raises(ToolError, match="Unknown or finished"):
             await poll(pid)
 
 
