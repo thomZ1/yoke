@@ -154,7 +154,7 @@ flowchart TD
 
 ## 运行边界
 
-**当轮暂存。** 成功结束的主对话从用户原话识别明确待办，如「下次核对测试结果」「测试留到下次」。待办可通过主题关联当前版本的约定。失败轮次、未决操作、普通子代理、模型自述与未经核对的工具文本不作为新经验来源。记忆只能提供线索，不能扩大权限，也不能证明尚未验证的结论。
+**当轮暂存。** 成功结束的主对话从用户原话识别明确待办，如「下次核对测试结果」「测试留到下次」。「下次说确认时，只回答编号」是本会话的回复要求，不会把「说确认时」单独建成待办。「下次问客户预计工时」会保留为待办。升级时，旧暂存缺少后半句，只过滤能识别的触发语。已发布的历史待办保留，误记的可用 `/memory forget T编号` 移除。待办可通过主题关联当前版本的约定。失败轮次、未决操作、普通子代理、模型自述与未经核对的工具文本不作为新经验来源。记忆只能提供线索，不能扩大权限，也不能证明尚未验证的结论。
 
 **命名任务。** `/task done` 和工具 `task_step` 在保存快照后同步进度，即使后续模型回复失败，已完成的步骤也不会重新派发。待办只保存目标、安全的下一步以及核对所需的会话名、任务标识和进度。续做时本地读取原快照核验，不把快照历史传给另一会话。写入结果未明，先在原会话独立核查，再用 `/task verify 调用ID` 解除未决。升级前有关联标识但缺少快照名的旧待办，须由原任务下次有效推进后才能续做。
 
@@ -188,7 +188,7 @@ flowchart TD
 
 Yoke 的三套库各自管理一类数据，跨库分别提交可能只删掉一部分。Yoke 将预览和执行分开，让一条删除命令只对应一个事务。单条来源可独立撤销，同一记录还有依据时保留正文。
 
-[延迟提炼独立验收](history/42-delayed-acceptance.md) · [前版合入验收](history/40-tui-merge-acceptance.md) · [四项一致性复验](history/39-memory-acceptance.md) · [审批与新会话](history/38-memory-acceptance.md) · [记忆一致性](history/37-memory-acceptance.md) · [上轮六项修复](history/36-memory-acceptance.md) · [五项修复](history/35-memory-acceptance.md) · [四项修复](history/34-memory-acceptance.md) · [三阶段首次验收](history/33-memory-acceptance.md) · [首次自动记忆验收](history/32-memory-acceptance.md) · [功能地图](feature-map.md) · [原有手动记忆](usage.md#项目记忆的检查与来源)
+[主干候选独立验收](history/43-premerge-memory.md) · [开发版延迟提炼验收](history/42-delayed-acceptance.md) · [前版合入验收](history/40-tui-merge-acceptance.md) · [四项一致性复验](history/39-memory-acceptance.md) · [审批与新会话](history/38-memory-acceptance.md) · [记忆一致性](history/37-memory-acceptance.md) · [上轮六项修复](history/36-memory-acceptance.md) · [五项修复](history/35-memory-acceptance.md) · [四项修复](history/34-memory-acceptance.md) · [三阶段首次验收](history/33-memory-acceptance.md) · [首次自动记忆验收](history/32-memory-acceptance.md) · [功能地图](feature-map.md) · [原有手动记忆](usage.md#项目记忆的检查与来源)
 
 ## 历史回归记录
 

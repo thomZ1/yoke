@@ -11,7 +11,7 @@
 | 目标 | 推荐顺序 |
 |---|---|
 | 手动跑一个任务 | [安装和启动](usage.md#快速使用) → [文件读写实验](history/harness-lab.md) → [四个判分用例](../tests/test_verified_edit_example.py) |
-| 跨会话续做任务、管理项目约定 | [自动记忆](automatic-memory.md) → [按会话提炼验收](history/42-delayed-acceptance.md) |
+| 跨会话续做任务、管理项目约定 | [自动记忆](automatic-memory.md) → [合入前独立验收](history/43-premerge-memory.md) |
 | 理解核心代码 | [架构图](architecture.md) → [源码导读和开发过程](development-guide.md) → [上下文管理](context.md) |
 | 使用自己的模型和工具 | [模型配置](providers.md) → [Skill 与 MCP](mcp.md) → [桌面控制](macos.md) |
 | 理解权限与副作用 | [终端权限](terminal-policy.md) → [文件编辑与回滚](edit.md) → [Shell 与沙箱](usage.md#macos-原生-shell) |
