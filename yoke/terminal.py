@@ -8,6 +8,7 @@ assembly point for the prompt_toolkit Application.
 import asyncio
 import sqlite3
 import time
+from collections import deque
 
 from prompt_toolkit.application import Application
 from prompt_toolkit.filters import Condition
@@ -19,7 +20,7 @@ from prompt_toolkit.widgets import TextArea
 from . import commands, handoffs, view
 from .memory_flow import Submission
 from .terminal_events import dispatch_event
-from .terminal_keys import ROUTE_COMMANDS, build_keybindings
+from .terminal_keys import MODEL_COMMANDS, ROUTE_COMMANDS, build_keybindings
 from .tools import Stop, dump
 from .workbench import Route
 
@@ -49,6 +50,7 @@ class Terminal:
         self.task = self.decision = None
         self.queue = asyncio.Queue()
         self.draft = None
+        self.switch_drafts = deque()
         self.changing = None
         self.held_question = None
         self.started = time.monotonic()
@@ -198,7 +200,26 @@ class Terminal:
             self.held_question = self.submitted(self.text.strip(), new_chat=True)
             self.state["question_held"] = bool(self.held_question)
 
+    def hold_switch_draft(self):
+        # A different provider must never receive type-ahead automatically.
+        buffer = self.editor.buffer
+        if self.draft is not None:
+            if self.draft.text:
+                self.switch_drafts.appendleft(self.draft)
+            self.draft = None
+        if buffer.text:
+            self.switch_drafts.append(buffer.document)
+            self.dismiss()
+            buffer.reset()
+
+    def next_switch_draft(self):
+        if self.switch_drafts and not self.text and not self.panel and not self.changing:
+            self.editor.buffer.document = self.switch_drafts.popleft()
+
     def finish_switch(self, committed):
+        if self.changing in MODEL_COMMANDS and self.switch_drafts:
+            self.hold_switch_draft()
+            self.note(f"已保留 {len(self.switch_drafts)} 条草稿，未发送 · 请逐条按 Enter 确认")
         self.changing = None
         held, self.held_question = self.held_question, None
         self.state["question_held"] = False
@@ -335,6 +356,7 @@ class Terminal:
                 self.state["busy"] = False
                 if not self.panel and self.draft is not None and not self.text:
                     self.editor.buffer.document, self.draft = self.draft, None
+                self.next_switch_draft()
                 self.refresh()
 
     async def tick(self):
