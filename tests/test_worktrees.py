@@ -8,6 +8,9 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from yoke.core import Session
+from yoke.project import Project
+from yoke.tools import Tool
+from yoke.workflow_commands import manage as workflow
 from yoke.worktrees import manage
 
 
@@ -160,9 +163,9 @@ async def test_publish_does_not_claim_concurrent_edit(ui, tmp_path, monkeypatch)
     assert (tmp_path / "source").read_text() == "user edit"
 
 
-async def test_check_requires_shell_and_explicit_approval(ui, tmp_path, monkeypatch):
+@pytest.fixture
+def check(ui, tmp_path, monkeypatch):
     from yoke import verification
-    from yoke.tools import Tool
 
     path = tmp_path / "tests/test_feature.py"
     path.parent.mkdir()
@@ -170,27 +173,73 @@ async def test_check_requires_shell_and_explicit_approval(ui, tmp_path, monkeypa
     (tmp_path / "feature.py").write_text("before")
     ui.git("add", "tests/test_feature.py", "feature.py")
     ui.git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "fixture")
-    cmd = ["check", "tests/test_feature.py", "feature.py", "fix"]
+    run = AsyncMock(return_value=dict(exit_code=0, stderr="Ran 1 test in 0.01s\n\nOK\n"))
+    monkeypatch.setattr(verification.runner, "run", run)
+    monkeypatch.setattr(verification.sandbox, "available", lambda: True)
+    return ["check", "tests/test_feature.py", "feature.py", "fix"], run
+
+
+async def test_check_requires_shell_and_explicit_approval(ui, tmp_path, check):
+    cmd, run = check
     with pytest.raises(ValueError, match="Shell"):
         await manage(ui, cmd)
     ui.session.tools.append(Tool("shell", "", {}, "write", AsyncMock()))
     ui.session.approve.return_value = False
-    run = AsyncMock()
-    monkeypatch.setattr(verification.runner, "run", run)
     with pytest.raises(ValueError, match="拒绝"):
         await manage(ui, cmd)
     run.assert_not_awaited()
     assert not getattr(ui.session, "proposal", None)
     with pytest.raises(ValueError, match="非测试"):
         await manage(ui, ["check", cmd[1], cmd[1], "fix"])
-    assert path.read_text() == "original"
+    assert (tmp_path / cmd[1]).read_text() == "original"
     ui.session.approve.return_value = True
-    monkeypatch.setattr(verification.sandbox, "available", lambda: True)
-    run.return_value = dict(exit_code=0, stderr="Ran 1 test in 0.01s\n\nOK\n")
     await manage(ui, cmd)
     assert ui.session.proposal is None
     ui.note.assert_called_with("原始测试已通过，无需修复，工作区未变")
     ui.session.model.assert_not_awaited()
+
+
+@pytest.mark.parametrize("outcome", ["unchanged", "reverted", "repaired", "failed"])
+async def test_check_retry_only_captures_published_repairs(ui, tmp_path, check, outcome, monkeypatch):
+    cmd, run = check
+    s = ui.session
+    s.tools.append(Tool("shell", "", {}, "write", AsyncMock()))
+    s.approve.return_value = True
+    failed = dict(exit_code=1, stderr="FAILED")
+    run.side_effect = [failed, failed if outcome == "failed" else run.return_value]
+    edits = [call("edit_file", path="feature.py", old="before", new="after")]
+    if outcome == "unchanged":
+        edits = []
+    elif outcome == "reverted":
+        edits.append(call("edit_file", path="feature.py", old="after", new="before"))
+        edits[-1][0]["call_id"] = "two"
+    s.model.side_effect = [*edits, answer(), answer()]
+    if outcome == "failed":
+        with pytest.raises(ValueError, match="验证失败"):
+            await manage(ui, cmd)
+    else:
+        await manage(ui, cmd)
+    assert (tmp_path / "feature.py").read_text() == "before"
+    assert [c.kwargs for c in s.emit.call_args_list if c.args[0] == "worktree.verify"] == [
+        dict(attempt=1, passed=False),
+        dict(attempt=2, passed=outcome != "failed"),
+    ]
+    with pytest.raises(ValueError, match="验证并应用"):
+        await workflow(ui, "memory", ["capture"])
+    if outcome == "repaired":
+        assert "修复后复测通过" in s.proposal.review
+        await manage(ui, ["apply", s.proposal.token])
+        assert (tmp_path / "feature.py").read_text() == "after"
+        monkeypatch.setenv("HOME", str(tmp_path))
+        s.project = Project(s.cfg)
+        await workflow(ui, "memory", ["capture"])
+        assert set(s.proposal.verified_sources) == set(cmd[1:3])
+        assert "feature.py 在隔离副本通过 tests/test_feature.py" in s.project.change(["list"])
+    else:
+        assert not getattr(s, "proposal", None)
+        if outcome != "failed":
+            message = ui.note.call_args.args[0]
+            assert "首次失败" in message and "无改动重试通过" in message
 
 
 @pytest.mark.parametrize("name", ["test.py", "tests/../target.py", "tests/test_x.py; false"])

@@ -32,7 +32,8 @@ def _passed(result):
     )
 
 
-async def verify_and_repair(tree, test, repair, emit):
+async def verify_and_repair(tree, test, repair, emit) -> int:
+    """Return the passing attempt. Only the caller knows whether the patch changed."""
     if not isinstance(test, str) or not re.fullmatch(r"tests/test_[A-Za-z0-9_]+\.py", test):
         raise ValueError("测试路径必须为 tests/test_*.py")
     path = tree / test
@@ -58,7 +59,7 @@ async def verify_and_repair(tree, test, repair, emit):
         finally:
             emit("worktree.verify", attempt=attempt, passed=passed)
         if passed:
-            return f"测试通过：{test}（尝试 {attempt} 次）"
+            return attempt
 
         diagnostic = (
             f"{test} 验证失败，exit_code={result.get('exit_code')}\n"

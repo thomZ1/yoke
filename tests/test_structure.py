@@ -6,10 +6,12 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from prompt_toolkit.application import create_app_session
+from prompt_toolkit.document import Document
 from prompt_toolkit.input import DummyInput
 from prompt_toolkit.output import DummyOutput
 
 from yoke import cli, commands, events, panels, process, runner
+from yoke.core import Session
 from yoke.terminal import Terminal
 
 
@@ -47,6 +49,45 @@ def test_stop_confirmation_never_masks_process_failures():
     for change in ({"process_status": "exited"}, {"name": "shell"}, {"process_status": "timed_out"}):
         Terminal.observe(ui, dict(event, **change))
         assert messages[-1][1] == "error"
+
+
+@pytest.mark.parametrize("palette", [False, True])
+@pytest.mark.parametrize("error", [ValueError, asyncio.CancelledError])
+async def test_switch_preserves_draft_and_reports_committed_route(tmp_path, monkeypatch, palette, error):
+    def session(name):
+        cfg = dict(workspace=tmp_path, provider=name, model=name, terminal={})
+        return Session(cfg, AsyncMock(), [], None, Mock(), AsyncMock())
+
+    with create_app_session(input=DummyInput(), output=DummyOutput()):
+        ui = Terminal(SimpleNamespace(workspace=tmp_path))
+        old = ui.route = AsyncMock()
+        original = ui.session = session("old")
+        ui.note("old history")
+        ui.editor.buffer.history.append_string("old input")
+        draft = Document("未发草稿", cursor_position=2)
+        if palette:
+            ui.draft = draft
+        else:
+            ui.editor.buffer.document = draft
+        route = AsyncMock()
+        monkeypatch.setattr("yoke.terminal.Route", lambda *_: route)
+        candidate = session("new")
+        route.open.side_effect = [ValueError("offline"), candidate]
+        with pytest.raises(ValueError, match="offline"):
+            await ui.handle("/provider new")
+        assert ui.route is old and ui.session is original
+        assert (ui.draft if palette else ui.editor.buffer.document) == draft
+        assert ui.editor.buffer.history.get_strings() == ["old input"]
+        old.close.assert_not_awaited()
+        old.close.side_effect = error("private details")
+        await ui.handle("/provider new")
+        assert ui.route is route and ui.session is candidate
+        assert ui.args.provider == ui.state["provider"] == "new"
+        assert ui.editor.buffer.document == draft and ui.draft is None
+        assert not ui.editor.buffer.history.get_strings()
+        history = str(ui.state["history"])
+        assert "已开启新对话" in history and "旧会话清理失败" in history
+        assert all(t not in history for t in ("private details", "old history", "保留原会话"))
 
 
 @pytest.mark.parametrize("failure", ["cancelled", "route", "branch", "model"])

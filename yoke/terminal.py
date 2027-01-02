@@ -220,12 +220,19 @@ class Terminal:
         self.state["detail"] = session.cfg["terminal"].get("detail", True)
         if old:
             self.state["history"].clear()
-            pending_text = self.editor.buffer.document
-            self.editor.buffer.history = InMemoryHistory()
-            self.editor.buffer.reset(document=pending_text)
+            buffer = self.editor.buffer
+            pending_text = buffer.document if buffer.text or self.draft is None else self.draft
+            buffer.history = InMemoryHistory()
+            buffer.reset(document=pending_text)
             self.draft = None
-            await old.close()
             self.note("已开启新对话 · 未转发上一段历史")
+            self.progress("正在清理旧会话")
+            try:
+                await old.close()
+            except (Exception, asyncio.CancelledError) as exc:
+                self.warn(f"旧会话清理失败 · {type(exc).__name__} · 当前使用新会话")
+                if isinstance(exc, asyncio.CancelledError) and asyncio.current_task().cancelling():
+                    raise
         if len(session.history) > 1:
             self.note(f"已恢复 {session.cfg['session']} · {len(session.history)} 条上下文记录")
         self.refresh()
@@ -310,7 +317,7 @@ class Terminal:
             except asyncio.CancelledError:
                 if asyncio.current_task().cancelling():
                     raise
-                self.progress("已中断")
+                self.progress("已中断" if self.route is previous else "已切换至新会话")
             except Exception as exc:
                 reason = (
                     exc.reason

@@ -161,31 +161,25 @@ async def execute(ui, text):
         await ui.switch(updated)
         return
     policy = s.policy
-    if name in ("mode", "permissions") or (name == "plugins" and value == "shell"):
-        from .runner import stop_all
-
-        policy.revoke()
-        await stop_all(s.tools)
+    if name in ("mode", "permissions", "plugins", "mcp"):
+        if len(args) != 1:
+            raise ValueError(f"/{name} 只接受一个参数")
+        if name == "mcp" and value in s.cfg.get("mcp", {}) and value not in policy.servers():
+            return ui.note(f"MCP · {value} · {mcp_unavailable(s.cfg['mcp'][value])}")
+        enabled = await policy.change(name, value)
+        if name == "mode":
+            return ui.note(f"模式 · {value.title()} · {MODES[policy.mode]}")
+        if name == "permissions":
+            if value == "revoke":
+                return ui.note("已撤销临时工具授权并停止后台进程 · 已保存配置不变")
+            return ui.note(f"工具沙箱 · {value} · {PERMISSIONS[value]}")
+        return ui.note(f"{name} · {value} · {'ON' if enabled else 'OFF'}")
     if name == "tools":
         tool = (await s.catalog()).get(value)
         if not tool:
             raise ValueError("工具不可用")
         fields = ", ".join(tool.schema.get("properties", {})) or "无"
         ui.note(f"{tool.name} · {tool.source} · {tool.effect}\n{tool.description}\n参数  {fields}")
-    elif name == "mode":
-        policy.set_mode(value.lower())
-        ui.note(f"模式 · {value.title()} · {MODES[policy.mode]}")
-    elif name == "permissions":
-        if value == "revoke":
-            return ui.note("已撤销临时工具授权并停止后台进程 · 已保存配置不变")
-        policy.set_sandbox(value)
-        ui.note(f"工具沙箱 · {value} · {PERMISSIONS[value]}")
-    elif name in ("plugins", "mcp"):
-        if name == "mcp" and value in s.cfg.get("mcp", {}) and value not in policy.servers():
-            ui.note(f"MCP · {value} · {mcp_unavailable(s.cfg['mcp'][value])}")
-            return
-        enabled = policy.toggle_plugin(value) if name == "plugins" else policy.toggle_server(value)
-        ui.note(f"{name} · {value} · {'ON' if enabled else 'OFF'}")
     elif name == "skills":
         if "skills" in policy.disabled_plugins or value not in s.skills.index() or ui.args.skill:
             raise ValueError("技能不可用或已指定固定技能")
