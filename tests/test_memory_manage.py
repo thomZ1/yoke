@@ -5,6 +5,7 @@ import sqlite3
 from types import SimpleNamespace
 
 import pytest
+from idle_history import after_idle
 
 from yoke.commands import execute
 from yoke.memory_ref import parse
@@ -260,6 +261,7 @@ async def test_late_reminder_cannot_reopen_or_recreate_task(app, operation):
     await run(operation + " T1")
     before = await run("tasks")
     finish_memory(s, text)
+    after_idle(s)
     assert before == await run("tasks")
     await s.turn(text)
     assert "待办" in await run("tasks")

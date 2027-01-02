@@ -138,7 +138,6 @@ async def open_session(cfg, stack, skills, model, events, approve, warning=warn)
     )
     stack.push_async_callback(session.memory.close)
     stack.push_async_callback(session.project.learning.close)
-    session.project.learning.start(session)
     return session
 
 
@@ -147,6 +146,7 @@ async def interact(session, args):
     cfg = session.cfg
     memory = session.memory
     memory.restore()
+    session.project.learning.start(session)
     while True:
         text = args.text if args.command == "run" else await prompt("yoke> ")
         if args.command == "chat" and (not text or text == "/exit"):

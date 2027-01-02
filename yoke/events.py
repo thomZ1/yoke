@@ -9,6 +9,8 @@ from pathlib import Path
 
 from .core import dump
 
+UNVERIFIED_EVIDENCE = "旧提炼任务的来源无法核验，已跳过，未发送"
+
 
 def warn(message):
     print(message, file=sys.stderr)
@@ -73,3 +75,5 @@ class Events:
             print(data["answer"])
         elif event == "tool.request":
             warn("→ " + data["name"])
+        elif event == "memory.learning" and data.get("reason") == "unverified_evidence":
+            warn(UNVERIFIED_EVIDENCE)

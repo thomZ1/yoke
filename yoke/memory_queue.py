@@ -28,7 +28,11 @@ def ensure(db):
         evidence TEXT NOT NULL, files TEXT NOT NULL, attempts INTEGER DEFAULT 0,
         lease INTEGER DEFAULT 0)""")
     columns = {r[1] for r in db.execute("PRAGMA table_info(learning_queue)")}
-    for name in ("batch_size", "sends_left", "deadline"):
+    if "session" not in columns:
+        db.execute("ALTER TABLE learning_queue ADD COLUMN session TEXT")
+    if "origins" not in columns:
+        db.execute("ALTER TABLE learning_queue ADD COLUMN origins TEXT")
+    for name in ("batch_size", "sends_left", "deadline", "queued_at"):
         if name not in columns:
             db.execute(f"ALTER TABLE learning_queue ADD COLUMN {name} INTEGER")
 
@@ -132,13 +136,24 @@ def invalid_facets(root, files):
     return _BOUND
 
 
-def enqueue(db, route, branch, version, pending, files):
+def enqueue(db, route, branch, version, pending, files, *, origins=None, session_id=None):
     parts = _eligible(db, route, branch, version, [(f.facet, f.content) for f in pending])
+    if origins:
+        parts = [(k, q) for k, q in parts if memory_clock.eligible(db, route, branch, k, origins[k][0])]
     if not parts:
         return
     db.execute(
-        "INSERT INTO learning_queue(version,route,branch,evidence,files) VALUES(?,?,?,?,?)",
-        (version, route, branch, _encode(parts), json.dumps(files)),
+        "INSERT INTO learning_queue(version,route,branch,evidence,files,queued_at,origins,session) VALUES(?,?,?,?,?,?,?,?)",
+        (
+            version,
+            route,
+            branch,
+            _encode(parts),
+            json.dumps(files),
+            time.time_ns(),
+            json.dumps(origins or {}),
+            session_id,
+        ),
     )
     return db.execute(
         """DELETE FROM learning_queue WHERE route=? AND version NOT IN
@@ -147,31 +162,29 @@ def enqueue(db, route, branch, version, pending, files):
     ).rowcount
 
 
-def ready(db, route, branch):
-    """A later foreground turn can wake a paused batch without polling."""
-    return (
-        db.execute(
-            "SELECT 1 FROM learning_queue WHERE route=? AND branch=? AND lease<? LIMIT 1",
-            (route, branch, time.time_ns()),
-        ).fetchone()
-        is not None
-    )
-
-
-def claim(db, route, branch):
+def claim(db, route, branch, versions=None):
     ensure(db)  # Also upgrade pending work before the first settings change.
     now = time.time_ns()
     db.execute(
-        "DELETE FROM learning_queue WHERE route=? AND version<?",
+        "DELETE FROM learning_queue WHERE route=? AND coalesce(queued_at,version)<?",
         (route, now - 86400 * 10**9),
     )
     return db.execute(
         """UPDATE learning_queue SET lease=?, batch_size=coalesce(batch_size,?),
            deadline=coalesce(deadline,?) WHERE version=(
-           SELECT version FROM learning_queue WHERE route=? AND branch=? AND lease<?
-           ORDER BY version LIMIT 1)
-           RETURNING version, route, branch, lease, attempts, files, deadline""",
-        (now + 60 * 10**9, BATCH_SIZE, now + BATCH_TIMEOUT * 10**9, route, branch, now),
+           SELECT version FROM learning_queue WHERE route=? AND branch=? AND session IS NOT NULL AND lease<?
+           AND (? IS NULL OR version IN (?,?)) ORDER BY version LIMIT 1)
+           RETURNING version, route, branch, lease, attempts, files, deadline, origins""",
+        (
+            now + 60 * 10**9,
+            BATCH_SIZE,
+            now + BATCH_TIMEOUT * 10**9,
+            route,
+            branch,
+            now,
+            1 if versions is not None else None,
+            *((list(versions or []) + [None, None])[:2]),
+        ),
     ).fetchone()
 
 
@@ -221,8 +234,15 @@ def current(db, root, job):
             raise Unverified
     except (ValueError, TypeError, RecursionError):
         raise Unverified from None
-    invalid = invalid_facets(root, files)
-    return [p for p in parts if p[0] not in invalid], files
+    origins = json.loads(job["origins"] or "{}")
+    live = []
+    for facet, quote in parts:
+        version, bound = origins.get(facet, (job["version"], files))
+        if memory_clock.eligible(
+            db, job["route"], job["branch"], facet, version
+        ) and facet not in invalid_facets(root, bound):
+            live.append((facet, quote))
+    return live, files
 
 
 def complete(db, job, *, discard=False):
@@ -249,3 +269,26 @@ def release(db, job, *, failed=False):
         "UPDATE learning_queue SET lease=0, attempts=attempts+? WHERE version=? AND lease=?",
         (int(failed), job["version"], job["lease"]),
     )
+
+
+def resume(db, scope, session_id, now):
+    """Revoke a leased vote when its source is resumed. Keep only outstanding quotes."""
+    rows = db.execute(
+        "SELECT * FROM learning_queue WHERE route=? AND branch=? AND session=?",
+        (*scope, session_id),
+    ).fetchall()
+    for row in rows:
+        by_turn = {}
+        origins = json.loads(row["origins"])
+        for facet, quote in _decode(row["evidence"]):
+            stamp, files = origins[facet]
+            entry = by_turn.setdefault(
+                stamp, dict(files=files, quotes=[], goals=[], links=[], epoch=None)
+            )
+            entry["quotes"].append(quote)
+        db.execute("DELETE FROM learning_queue WHERE version=?", (row["version"],))
+        for stamp, evidence in by_turn.items():
+            db.execute(
+                "INSERT INTO learning_turns VALUES(?,?,?,?,?,?)",
+                (*scope, session_id, now, stamp, json.dumps(evidence, ensure_ascii=False)),
+            )

@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+import uuid
 from datetime import datetime
 
 from . import handoffs, memory_dispatch, tasks
@@ -31,6 +32,7 @@ class Session:
         monotonic=time.monotonic,
         verifier=None,
     ):
+        self.conversation_id = uuid.uuid4().hex
         self.cfg, self.model, self.skills = config, model, skills
         self.emit, self.approve, self.external = emit, approve, external
         if not config.get("_child") and "audit" in getattr(model, "__dict__", {}):

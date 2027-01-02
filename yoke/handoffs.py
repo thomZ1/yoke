@@ -145,9 +145,13 @@ def _save(
     )
 
 
+def is_closure(text):
+    return bool(_CLOSED.fullmatch(text.strip().rstrip(".。!！")))
+
+
 def closing_target(db, exp, text):
     """Resolve the user's reference at input, before another session can change the list."""
-    if not _CLOSED.fullmatch(text.strip().rstrip(".。!！")):
+    if not is_closure(text):
         return None
     rows = current(db, exp)
     if not rows:
@@ -181,6 +185,10 @@ def update(db, scope, text, *, version=None):
         return
     ensure(db)
     shared = topics(text) if len(pending) == 1 else []
+    save_reminders(db, scope, pending, shared, version)
+
+
+def save_reminders(db, scope, pending, shared, version):
     for item in pending:
         _save(db, scope, item, item, "pending", {}, shared, version=version)
 

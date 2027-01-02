@@ -35,6 +35,8 @@ def rows(path):
 def simulate():
     """Executed in the child. No UI or model internals are patched."""
     home = Path.home()
+    wall = time.time_ns
+    time.time_ns = lambda: wall() + (6 * 3600 * 10**9 if (home / "after-idle").exists() else 0)
 
     def guard(event, args):
         if event == "socket.connect":
@@ -335,6 +337,22 @@ def test_typing_during_approval_never_grants_and_resets_choice(terminal, tmp_pat
     t.ask("recovered")
 
 
+def test_current_chat_has_only_foreground_requests_even_across_immediate_new(terminal):
+    t = terminal
+    t.send("/memory learn on\r")
+    t.see("自动学习 on")
+    t.ask("项目默认部署到 Cove")
+    t.ask("这个项目以后用 pnpm test")
+    t.send("/memory learn\r")
+    t.see("待提炼 1 个会话")
+    t.send("/new\r")
+    t.see("已开启新对话", 12)
+    t.ask("项目测试怎么跑")
+    requests = rows(t.posts)
+    assert len(requests) == 3
+    assert "Cove" not in str(requests[-1]) and "pnpm test" not in str(requests[-1])
+
+
 @pytest.mark.parametrize("command", ["/new", "/clear"])
 def test_new_waits_for_inflight_vote_and_delivers_first_question(terminal, tmp_path, command):
     t = terminal
@@ -344,7 +362,12 @@ def test_new_waits_for_inflight_vote_and_delivers_first_question(terminal, tmp_p
     t.see("自动学习 on")
     t.send("单测改用 make check\r")
     t.see("ACK-单测改用 make check")
+    assert len(rows(t.posts)) == 1
+    (tmp_path / "after-idle").touch()
+    t.send("/new\r")
+    t.see("已开启新对话", 12)
     t.wait(lambda _: len(rows(t.posts)) == 2)
+    t.see("就绪")
     t.send(command + "\r单元测试怎么跑\r")
     t.see("追问已暂存")
     t.see("等待记忆提炼")
@@ -370,7 +393,12 @@ def test_cancel_new_keeps_unsent_question_and_original_worker(terminal, tmp_path
     t.see("自动学习 on")
     t.send("单测改用 make check\r")
     t.see("ACK-单测改用 make check")
+    assert len(rows(t.posts)) == 1
+    (tmp_path / "after-idle").touch()
+    t.send("/new\r")
+    t.see("已开启新对话", 12)
     t.wait(lambda _: len(rows(t.posts)) == 2)
+    t.ask("本段历史")
     t.send("/new\r")
     t.see("等待记忆提炼")
     t.send("待发送的问题\r")
@@ -380,12 +408,12 @@ def test_cancel_new_keeps_unsent_question_and_original_worker(terminal, tmp_path
     assert "待发送的问题" in t.see("已中断")
     hold.unlink()
     t.see("已自动记住 #A1")
-    assert len(rows(t.posts)) == 2
+    assert len(rows(t.posts)) == 3
     t.send("\r")
     t.see("ACK-待发送的问题")
     history = rows(t.posts)[-1][1]["input"]
     assert [r["content"] for r in history if r.get("role") == "user"] == [
-        "单测改用 make check",
+        "本段历史",
         "待发送的问题",
     ]
 

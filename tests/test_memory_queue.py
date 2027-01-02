@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+from idle_history import after_idle
 
 from yoke.chatgpt import ChatGPT
 from yoke.memory_flow import begin_memory
@@ -39,6 +40,7 @@ def queue(session, text=PAIR):
     begin_memory(session, text)
     with patch.object(learning, "start"):
         learning.finish(session, text)
+        after_idle(session)
     return learning
 
 
@@ -269,6 +271,7 @@ async def test_manifest_invalidates_only_its_own_fragment(open_session, tmp_path
         package.write_text("v2")
     with patch.object(learning, "start"):
         learning.finish(s, text)
+        after_idle(s)
     if when == "queued":
         package.write_text("v2")
     if when == "missing":

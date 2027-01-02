@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+from idle_history import after_idle
 
 from yoke import memory_queue
 from yoke.chatgpt import ChatGPT
@@ -22,6 +23,7 @@ def record(session, text):
     with patch.object(learning, "start"):
         begin_memory(session, text)
         learning.finish(session, text)
+        after_idle(session)
     return learning
 
 

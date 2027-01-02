@@ -2,6 +2,7 @@
 
 import time
 
+from .events import UNVERIFIED_EVIDENCE
 from .retry import accumulate_usage
 
 STATUS = {
@@ -39,7 +40,7 @@ def dispatch_event(ui, row):
         elif row.get("reason") == "queue_full":
             ui.note("提炼队列已满，最早的待提炼内容已跳过 · /memory learn 查看")
         elif row.get("reason") == "unverified_evidence":
-            ui.note("旧提炼任务的来源无法核验，已跳过，未发送")
+            ui.note(UNVERIFIED_EVIDENCE)
         else:
             ui.note("自动学习未完成，当前对话可继续 · /memory learn 查看")
     elif kind == "memory.candidate":

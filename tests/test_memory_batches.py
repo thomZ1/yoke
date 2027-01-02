@@ -1,9 +1,11 @@
 """The extraction allowance limits each request, not a correction's effect."""
 
 import json
+import time
 from unittest.mock import patch
 
 import pytest
+from idle_history import after_idle
 
 from yoke import memory_dispatch, memory_queue
 from yoke.memory_flow import begin_memory
@@ -120,6 +122,9 @@ def test_eviction_is_visible(memory_session):
             text = f"项目默认部署到 zone{i}"
             begin_memory(s, text)
             learning.finish(s, text)
+            after_idle(s)
+            with patch("time.time_ns", return_value=time.time_ns() + 6 * 3600 * 10**9):
+                assert learning._claim() is not None  # keep each transport busy
     s.emit.assert_called_once_with("memory.learning", status="skipped", reason="queue_full")
     with learning.exp._open() as db:
         assert memory_queue.count(db, learning.route) == 16
