@@ -84,20 +84,20 @@ class Policy:
         return {name: name not in self.disabled_mcp for name in sorted(names)}
 
     def toggle_plugin(self, name):
-        if store := getattr(self.session, "results", None):
-            store.records.clear()
         if name not in self.plugins():
             raise ValueError("Unknown plugin")
+        if store := getattr(self.session, "results", None):
+            store.records.clear()
         if self.desktop and name == "computer":
             self.desktop.reset()
         self.disabled_plugins.symmetric_difference_update({name})
         return name not in self.disabled_plugins
 
     def toggle_server(self, name):
-        if store := getattr(self.session, "results", None):
-            store.records.clear()
         if name not in self.servers():
             raise ValueError("Unknown MCP server")
+        if store := getattr(self.session, "results", None):
+            store.records.clear()
         if self.desktop and name == "computer-use":
             self.desktop.reset()
         self.disabled_mcp.symmetric_difference_update({name})
