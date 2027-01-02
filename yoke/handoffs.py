@@ -26,6 +26,7 @@ _NEXT = re.compile(
 _REPLY_CUE = re.compile(
     r"^(?:当|等)?(?:我|你|用户)?(?:再)?(?:说|问|输入|发来|发送|提到|听到|收到).+(?:时|时候|后)$"
 )
+_REPLY_ACTION = re.compile(r"\s*(?:你|请|就|只需|只|再|直接|要)*(?:回答|回复|答|回|输出|返回|告诉我)")
 _CLOSED = re.compile(
     r"^(?:这个)?(?:任务|待办)?(?:已完成|已经完成|完成了|已做完|已取消|取消了|取消任务|不用再做了)$|^(?:done|cancelled)$",
     re.I,
@@ -42,15 +43,23 @@ def reminders(text):
     if len(value) > 600 or not allowed(value) or _UNSAFE.search(value):
         return []
     result = []
-    for clause in re.split(r"[;。!\n,]|(?<=\w)\.\s+", value):
-        clause = clause.strip().strip(".")
+    # Retain the separator to distinguish a trigger from a complete task like 问客户预计工时.
+    parts = re.split(r"([;。!\n,]|(?<=\w)\.\s+)", value)
+    for index in range(0, len(parts), 2):
+        clause = parts[index].strip().strip(".")
         if not clause or not (m := _NEXT.fullmatch(clause)):
             continue
         item = next(v for v in m.groups() if v).strip(" :-")
         if (
             not 2 <= len(item) <= 160
             or not item.isprintable()
-            or _REPLY_CUE.fullmatch(item)
+            or (
+                m["after"]
+                and _REPLY_CUE.fullmatch(item)
+                and index + 2 < len(parts)
+                and parts[index + 1] == ","
+                and _REPLY_ACTION.match(parts[index + 2])
+            )
             or re.fullmatch(
                 r"(?:继续|继续做|再做|再说|再来|接着做|下一步|再继续|再处理|再看|再聊|再议|再试|continue|resume|later|next time)[啊吧呢]?",
                 item,
@@ -193,10 +202,11 @@ def update(db, scope, text, *, version=None):
     save_reminders(db, scope, pending, shared, version)
 
 
-def save_reminders(db, scope, pending, shared, version):
+def save_reminders(db, scope, pending, shared, version, *, legacy=False):
     for item in pending:
-        # Evidence staged before the reply-cue filter still needs the same check.
-        if _REPLY_CUE.fullmatch(item):
+        # Old rows lack the reply clause. Only suppress explicit speech cues,
+        # never infer a condition from a question ending in 工时 or 售后.
+        if legacy and item.startswith(("说", "我说", "用户说")) and _REPLY_CUE.fullmatch(item):
             continue
         _save(db, scope, item, item, "pending", {}, shared, version=version)
 

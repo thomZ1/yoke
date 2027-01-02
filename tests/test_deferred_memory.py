@@ -471,8 +471,22 @@ async def test_upgraded_session_discards_only_the_old_conditional_cue(chat, cloc
     with sqlite3.connect(writer.project.learning.exp.path) as db:
         raw = db.execute("SELECT evidence FROM learning_turns").fetchone()[0]
         entry = json.loads(raw)
-        entry["goals"].append("我说确认时")
+        entry.pop("goals_checked", None)
+        entry["goals"].extend(["我说确认时", "问客户预计工时"])
         db.execute("UPDATE learning_turns SET evidence=?", (json.dumps(entry),))
     clock(6 * HOUR)
     other = await startup(chat())
-    assert other.project.change(["tasks"]) == "T1 待办 · 核对红色样本"
+    listing = other.project.change(["tasks"])
+    assert "说确认时" not in listing
+    assert "核对红色样本" in listing and "问客户预计工时" in listing
+
+
+async def test_conditional_filter_keeps_complete_questions(chat, clock):
+    writer = chat()
+    writer.project.change(["learn", "on"])
+    await writer.turn("下次问客户预计工时。下次问供应商交付耗时。下次问客户是否需要售后。")
+    clock(6 * HOUR)
+    other = await startup(chat())
+    listing = other.project.change(["tasks"])
+    for goal in ("问客户预计工时", "问供应商交付耗时", "问客户是否需要售后"):
+        assert goal in listing

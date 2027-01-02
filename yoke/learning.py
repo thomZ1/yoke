@@ -360,6 +360,7 @@ class Learning:
                         quotes=[f.content for f in direct + pending],
                         files=capture.files,
                         goals=goals,
+                        goals_checked=True,
                         links=memory_extract.topics(text) if len(goals) == 1 else [],
                         epoch=settings.share_epoch,
                     )
@@ -461,7 +462,14 @@ class Learning:
                 "\n".join(data["quotes"]), memory_queue.invalid_facets(self.exp.root, files)
             )
             scope = (self.route, branch)
-            handoffs.save_reminders(db, scope, data["goals"], data["links"], row["version"])
+            handoffs.save_reminders(
+                db,
+                scope,
+                data["goals"],
+                data["links"],
+                row["version"],
+                legacy=not data.get("goals_checked"),
+            )
             for f in direct + pending:
                 if f.global_scope and (not settings.share or data["epoch"] != settings.share_epoch):
                     continue
