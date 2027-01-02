@@ -22,6 +22,10 @@ _NEXT = re.compile(
     r"|(?:next time|next step|to[- ]?do|tomorrow)\b[ :,-]*(?P<english>.+))$",
     re.I,
 )
+# Splitting on a comma can leave only the trigger of a conditional reply.
+_REPLY_CUE = re.compile(
+    r"^(?:当|等)?(?:我|你|用户)?(?:再)?(?:说|问|输入|发来|发送|提到|听到|收到).+(?:时|时候|后)$"
+)
 _CLOSED = re.compile(
     r"^(?:这个)?(?:任务|待办)?(?:已完成|已经完成|完成了|已做完|已取消|取消了|取消任务|不用再做了)$|^(?:done|cancelled)$",
     re.I,
@@ -46,6 +50,7 @@ def reminders(text):
         if (
             not 2 <= len(item) <= 160
             or not item.isprintable()
+            or _REPLY_CUE.fullmatch(item)
             or re.fullmatch(
                 r"(?:继续|继续做|再做|再说|再来|接着做|下一步|再继续|再处理|再看|再聊|再议|再试|continue|resume|later|next time)[啊吧呢]?",
                 item,
@@ -190,6 +195,9 @@ def update(db, scope, text, *, version=None):
 
 def save_reminders(db, scope, pending, shared, version):
     for item in pending:
+        # Evidence staged before the reply-cue filter still needs the same check.
+        if _REPLY_CUE.fullmatch(item):
+            continue
         _save(db, scope, item, item, "pending", {}, shared, version=version)
 
 

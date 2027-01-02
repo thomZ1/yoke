@@ -445,3 +445,34 @@ async def test_failed_startup_transaction_never_announces_rolled_back_ids(chat, 
     assert "待提炼 2" in opener.project.change(["learn"])
     assert "pnpm" not in opener.project.change(["list"])
     assert all(c.args[0] != "memory.learned" for c in opener.emit.call_args_list)
+
+
+async def test_conditional_reply_cue_never_becomes_a_task(chat, clock):
+    writer = chat()
+    writer.project.change(["learn", "on"])
+    await writer.turn("请查出 sample.txt 验收编号。下次说确认时，只回答云岭和这个编号。")
+    clock(1)
+    await writer.turn("下次核对构建耗时。")
+    clock(6 * HOUR)
+    other = await startup(chat())
+    assert other.project.change(["tasks"]) == "T1 待办 · 核对构建耗时"
+    assert (await other.turn("继续"))[0] == 0
+    assert "核对构建耗时" in str(other.model.await_args.args[0])
+    assert "说确认时" not in str(other.model.await_args.args[0])
+
+
+async def test_upgraded_session_discards_only_the_old_conditional_cue(chat, clock):
+    import sqlite3
+
+    writer = chat()
+    writer.project.change(["learn", "on"])
+    await writer.turn("下次核对红色样本。")
+    # A previous build saved the first clause of a conditional reply as a second task.
+    with sqlite3.connect(writer.project.learning.exp.path) as db:
+        raw = db.execute("SELECT evidence FROM learning_turns").fetchone()[0]
+        entry = json.loads(raw)
+        entry["goals"].append("我说确认时")
+        db.execute("UPDATE learning_turns SET evidence=?", (json.dumps(entry),))
+    clock(6 * HOUR)
+    other = await startup(chat())
+    assert other.project.change(["tasks"]) == "T1 待办 · 核对红色样本"
