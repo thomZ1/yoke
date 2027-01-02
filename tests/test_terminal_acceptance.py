@@ -99,6 +99,8 @@ required = true
 """)
     env = dict(
         HOME=str(tmp_path),
+        # Running this file puts tests/ first. Never pick up another editable checkout.
+        PYTHONPATH=str(ROOT),
         TZ="UTC",
         PATH=os.defpath,
         DEEPSEEK_API_KEY="fixture-terminal-key",
